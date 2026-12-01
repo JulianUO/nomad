@@ -25,6 +25,7 @@ func testGuard(t *testing.T) (*Guard, *[]event.Event, *sync.Mutex) {
 	must.NoError(t, cfg.Finalize())
 	g, err := NewGuard(cfg, "http://127.0.0.1:1", log.NewNullLogger())
 	must.NoError(t, err)
+	g.afterFunc = func(time.Duration, func()) {}
 	var mu sync.Mutex
 	var events []event.Event
 	g.dispatch = func(_, _ string, e event.Event) {

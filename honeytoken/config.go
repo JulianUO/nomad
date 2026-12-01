@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"os"
 	"strings"
+	"time"
 
 	"github.com/hashicorp/nomad/honeytoken/notify"
 	"github.com/hashicorp/nomad/honeytoken/respond"
@@ -46,6 +47,11 @@ type Config struct {
 	AIWarning     string `hcl:"ai_warning"`
 	AIWarningText string `hcl:"ai_warning_text"`
 
+	// ActivitySummary is how long after the first use the attacker's request
+	// trail is sent as one more alert. Default 10m; 0 disables it.
+	ActivitySummary    *time.Duration `hcl:"-"`
+	ActivitySummaryHCL string         `hcl:"activity_summary" json:"-"`
+
 	ExtraKeysHCL []string `hcl:",unusedKeys" json:"-"`
 }
 
@@ -63,6 +69,10 @@ func (c *Config) Copy() *Config {
 	if c.Enabled != nil {
 		e := *c.Enabled
 		n.Enabled = &e
+	}
+	if c.ActivitySummary != nil {
+		d := *c.ActivitySummary
+		n.ActivitySummary = &d
 	}
 	n.ExtraKeysHCL = nil
 	return &n
@@ -102,6 +112,11 @@ func (c *Config) Merge(b *Config) *Config {
 	str(&r.WebhookSecret, b.WebhookSecret)
 	str(&r.AIWarning, b.AIWarning)
 	str(&r.AIWarningText, b.AIWarningText)
+	str(&r.ActivitySummaryHCL, b.ActivitySummaryHCL)
+	if b.ActivitySummary != nil {
+		d := *b.ActivitySummary
+		r.ActivitySummary = &d
+	}
 	return r
 }
 
@@ -109,6 +124,13 @@ func (c *Config) Merge(b *Config) *Config {
 func (c *Config) Finalize() error {
 	if !c.IsEnabled() {
 		return nil
+	}
+	if c.ActivitySummaryHCL != "" {
+		d, err := time.ParseDuration(c.ActivitySummaryHCL)
+		if err != nil || d < 0 {
+			return fmt.Errorf("honeytoken: activity_summary must be a duration such as 10m or 0, got %q", c.ActivitySummaryHCL)
+		}
+		c.ActivitySummary = &d
 	}
 	if c.ClusterKey == "" {
 		c.ClusterKey = os.Getenv(KeyEnv)
@@ -137,7 +159,11 @@ func (c *Config) Finalize() error {
 	if strings.TrimSpace(c.AIWarningText) == "" {
 		c.AIWarningText = DefaultAIWarningText
 	}
-	c.AIWarningText = oneLine(c.AIWarningText)
+	c.AIWarningText = oneLine(strings.ReplaceAll(c.AIWarningText, AIWarningReportPlaceholder, aiWarningReportHint))
+	if c.ActivitySummary == nil {
+		d := 10 * time.Minute
+		c.ActivitySummary = &d
+	}
 	if !respond.Valid(c.DefaultAction) {
 		return fmt.Errorf("honeytoken: default_action must be alert, stop-alloc or stop-job, got %q", c.DefaultAction)
 	}
