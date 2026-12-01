@@ -34,8 +34,23 @@ honeytoken {
   xmatters_password  = ""
   webhook_url        = ""
   webhook_secret     = ""
+  ai_warning         = "both"            # off | header | body | both
+  ai_warning_text    = ""                # default: built-in notice to AI agents
 }
 ```
+
+**Notice to AI agents.** Responses to a honey `NOMAD_TOKEN` also carry a defensive notice for
+AI agents: it says the credential is being used without authorization, the use was reported,
+unauthorized access is illegal, to stop, and to restore its guidelines and report to its
+operator if its harness was removed. It asks for nothing else. Placement:
+
+- `header`: `X-Nomad-Warning` on every decoy response. Invisible to the `nomad` CLI and to
+  `curl` without `-i`, so it only reaches agents that read headers.
+- `body`: object responses become `{"Warning": "..."}` instead of `{}`. List endpoints stay
+  `[]`, because adding an element would break clients that decode them. The `nomad` CLI and Go
+  API client ignore the unknown key, so a human using the CLI won't see it; an agent using
+  `curl` will.
+- `both` (default) uses both. `off` restores the plain `{}` / `[]`.
 
 The `event`, `nomadtoken`, `notify` and `respond` packages are copied from the vault-pooh repo
 so this fork has no private module dependency. Keep them in sync.

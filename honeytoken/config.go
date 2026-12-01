@@ -8,6 +8,7 @@ package honeytoken
 import (
 	"fmt"
 	"os"
+	"strings"
 
 	"github.com/hashicorp/nomad/honeytoken/notify"
 	"github.com/hashicorp/nomad/honeytoken/respond"
@@ -39,6 +40,11 @@ type Config struct {
 	XMattersPassword string `hcl:"xmatters_password" json:"-"`
 	WebhookURL       string `hcl:"webhook_url"`
 	WebhookSecret    string `hcl:"webhook_secret" json:"-"`
+
+	// AIWarning places a defensive notice to AI agents in responses to a
+	// honey NOMAD_TOKEN: off, header, body or both (default).
+	AIWarning     string `hcl:"ai_warning"`
+	AIWarningText string `hcl:"ai_warning_text"`
 
 	ExtraKeysHCL []string `hcl:",unusedKeys" json:"-"`
 }
@@ -94,6 +100,8 @@ func (c *Config) Merge(b *Config) *Config {
 	str(&r.XMattersPassword, b.XMattersPassword)
 	str(&r.WebhookURL, b.WebhookURL)
 	str(&r.WebhookSecret, b.WebhookSecret)
+	str(&r.AIWarning, b.AIWarning)
+	str(&r.AIWarningText, b.AIWarningText)
 	return r
 }
 
@@ -120,6 +128,16 @@ func (c *Config) Finalize() error {
 	if c.DefaultAction == "" {
 		c.DefaultAction = respond.ActionAlert
 	}
+	if c.AIWarning == "" {
+		c.AIWarning = AIWarningBoth
+	}
+	if err := checkAIWarning(c.AIWarning); err != nil {
+		return err
+	}
+	if strings.TrimSpace(c.AIWarningText) == "" {
+		c.AIWarningText = DefaultAIWarningText
+	}
+	c.AIWarningText = oneLine(c.AIWarningText)
 	if !respond.Valid(c.DefaultAction) {
 		return fmt.Errorf("honeytoken: default_action must be alert, stop-alloc or stop-job, got %q", c.DefaultAction)
 	}
