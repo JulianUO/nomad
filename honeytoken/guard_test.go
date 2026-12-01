@@ -37,6 +37,7 @@ func testGuard(t *testing.T) (*Guard, *[]event.Event, *sync.Mutex) {
 
 func TestGuard_HoneyTokenGetsEmpty200(t *testing.T) {
 	g, events, mu := testGuard(t)
+	g.aiWarning = AIWarningOff
 	codec, _ := nomadtoken.New([]byte(testKey))
 	honey, _ := codec.Encode(testAlloc)
 

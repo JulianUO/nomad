@@ -28,6 +28,9 @@ type Guard struct {
 	responder *respond.Responder
 	logger    log.Logger
 
+	aiWarning     string
+	aiWarningText string
+
 	mu   sync.Mutex
 	seen map[string]bool
 
@@ -55,6 +58,9 @@ func NewGuard(cfg *Config, selfAddr string, logger log.Logger) (*Guard, error) {
 		responder: respond.New(rc),
 		logger:    logger.Named("honeytoken"),
 		seen:      map[string]bool{},
+
+		aiWarning:     cfg.AIWarning,
+		aiWarningText: cfg.AIWarningText,
 	}
 	g.dispatch = g.handle
 	return g, nil
@@ -99,13 +105,10 @@ func (g *Guard) Wrap(next http.Handler) http.Handler {
 		g.logger.Warn("honey NOMAD_TOKEN used", "alloc_prefix", prefix, "method", r.Method, "path", r.URL.Path, "remote", remote, "first", first)
 		go g.dispatch(tok, prefix, e)
 
+		body := decoyBody(w, IsListPath(r.URL.Path), g.aiWarning, g.aiWarningText)
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusOK)
-		if IsListPath(r.URL.Path) {
-			w.Write([]byte("[]"))
-		} else {
-			w.Write([]byte("{}"))
-		}
+		w.Write(body)
 	})
 }
 
