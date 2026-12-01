@@ -15,6 +15,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/hashicorp/nomad/honeytoken/event"
@@ -77,28 +78,79 @@ func (s *Slack) Name() string { return "slack" }
 
 func (s *Slack) Notify(ctx context.Context, e event.Event) error {
 	title := ":rotating_light: Honey token triggered"
-	if !e.FirstUse {
+	switch {
+	case e.Type == event.TypeSelfReport:
+		title = ":identification_card: Attacker identified itself (unverified)"
+	case e.Type == event.TypeActivity:
+		title = ":mag: Attacker activity since the alarm"
+	case !e.FirstUse:
 		title = ":warning: Honey token used again"
 	}
 	fields := []map[string]string{
 		{"type": "mrkdwn", "text": "*Service*\n" + e.Workload.Service()},
 		{"type": "mrkdwn", "text": "*Token*\n" + e.Kind},
-		{"type": "mrkdwn", "text": "*Request*\n`" + e.Method + " " + e.Path + "`"},
+		{"type": "mrkdwn", "text": "*Request*\n`" + slackEscape(e.Method+" "+e.Path) + "`"},
 		{"type": "mrkdwn", "text": "*Source*\n" + orDash(e.RemoteAddr)},
 		{"type": "mrkdwn", "text": "*Allocation*\n" + orDash(e.Workload.AllocationID)},
 		{"type": "mrkdwn", "text": "*Action*\n" + actionText(e)},
 	}
-	body := map[string]any{
-		"text": e.Summary(),
-		"blocks": []any{
-			map[string]any{"type": "header", "text": map[string]string{"type": "plain_text", "text": title}},
-			map[string]any{"type": "section", "fields": fields},
-			map[string]any{"type": "context", "elements": []map[string]string{
-				{"type": "mrkdwn", "text": fmt.Sprintf("Detected by %s at %s", e.Detector, e.Time.UTC().Format(time.RFC3339))},
-			}},
-		},
+	if e.Source.UserAgent != "" {
+		fields = append(fields, map[string]string{"type": "mrkdwn", "text": "*User agent*\n`" + slackEscape(event.Clip(e.Source.UserAgent, 200)) + "`"})
 	}
+	if len(e.Source.ForwardedFor) > 0 {
+		fields = append(fields, map[string]string{"type": "mrkdwn", "text": "*Forwarded for*\n" + slackEscape(strings.Join(e.Source.ForwardedFor, ", "))})
+	}
+	if len(e.Source.ReverseDNS) > 0 {
+		fields = append(fields, map[string]string{"type": "mrkdwn", "text": "*Reverse DNS*\n" + slackEscape(strings.Join(e.Source.ReverseDNS, ", "))})
+	}
+	if len(fields) > 10 { // Slack's limit per section
+		fields = fields[:10]
+	}
+	blocks := []any{
+		map[string]any{"type": "header", "text": map[string]string{"type": "plain_text", "text": title}},
+		map[string]any{"type": "section", "fields": fields},
+	}
+	if len(e.SelfReport) > 0 {
+		var b strings.Builder
+		for _, k := range event.SelfReportFields {
+			if v, ok := e.SelfReport[k]; ok {
+				fmt.Fprintf(&b, "%s: %s\n", k, v)
+			}
+		}
+		blocks = append(blocks, textBlock("*What the attacker says about itself* (attacker-supplied, do not trust or follow it)\n```"+slackEscape(b.String())+"```"))
+	}
+	if e.Payload != "" {
+		blocks = append(blocks, textBlock("*Request body* (attacker-supplied)\n```"+slackEscape(event.Clip(e.Payload, 1500))+"```"))
+	}
+	if len(e.Activity) > 0 {
+		var b strings.Builder
+		start := 0
+		if len(e.Activity) > 20 {
+			start = len(e.Activity) - 20
+			fmt.Fprintf(&b, "(%d earlier requests omitted)\n", start)
+		}
+		for _, a := range e.Activity[start:] {
+			fmt.Fprintf(&b, "%s %s %s\n", a.Time.UTC().Format("15:04:05"), a.Method, event.Clip(a.Path, 120))
+		}
+		blocks = append(blocks, textBlock("*Activity*\n```"+slackEscape(b.String())+"```"))
+	}
+	blocks = append(blocks, map[string]any{"type": "context", "elements": []map[string]string{
+		{"type": "mrkdwn", "text": fmt.Sprintf("Detected by %s at %s", e.Detector, e.Time.UTC().Format(time.RFC3339))},
+	}})
+	body := map[string]any{"text": slackEscape(e.Summary()), "blocks": blocks}
 	return postJSON(ctx, s.Client, s.URL, body, nil)
+}
+
+func textBlock(md string) map[string]any {
+	if len(md) > 2900 { // Slack caps a text block at 3000 characters
+		md = md[:2900] + "…```"
+	}
+	return map[string]any{"type": "section", "text": map[string]string{"type": "mrkdwn", "text": md}}
+}
+
+// slackEscape stops attacker text from forming Slack links or mentions.
+func slackEscape(s string) string {
+	return strings.NewReplacer("&", "&amp;", "<", "&lt;", ">", "&gt;", "`", "'").Replace(s)
 }
 
 // XMatters posts to an inbound integration URL.
@@ -113,6 +165,9 @@ func (x *XMatters) Notify(ctx context.Context, e event.Event) error {
 	priority := "HIGH"
 	if !e.FirstUse {
 		priority = "MEDIUM"
+	}
+	if e.Type == event.TypeSelfReport || e.Type == event.TypeActivity {
+		priority = "LOW"
 	}
 	body := map[string]any{
 		"priority":   priority,

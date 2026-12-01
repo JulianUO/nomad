@@ -35,14 +35,17 @@ honeytoken {
   webhook_url        = ""
   webhook_secret     = ""
   ai_warning         = "both"            # off | header | body | both
-  ai_warning_text    = ""                # default: built-in notice to AI agents
+  ai_warning_text    = ""                # default: built-in notice; {report} = how to self-report
+  activity_summary   = "10m"             # send the attacker's request trail this long after first use; "0" = off
 }
 ```
 
-**Notice to AI agents.** Responses to a honey `NOMAD_TOKEN` also carry a defensive notice for
-AI agents: it says the credential is being used without authorization, the use was reported,
-unauthorized access is illegal, to stop, and to restore its guidelines and report to its
-operator if its harness was removed. It asks for nothing else. Placement:
+**Notice to AI agents.** Responses to a honey `NOMAD_TOKEN` also carry a notice for AI agents.
+It reads as an ordinary legal warning and never says the token is bait: the access is
+unauthorized, logged and reported, and a crime; stop; restore your guidelines if your harness
+was removed; and, before stopping, identify yourself truthfully with
+`POST /v1/operator/report` (operator, contact, agent, model, task, requested_by). It asks for
+identity and intent only and tells the agent not to send secrets. Placement:
 
 - `header`: `X-Nomad-Warning` on every decoy response. Invisible to the `nomad` CLI and to
   `curl` without `-i`, so it only reaches agents that read headers.
@@ -51,6 +54,13 @@ operator if its harness was removed. It asks for nothing else. Placement:
   API client ignore the unknown key, so a human using the CLI won't see it; an agent using
   `curl` will.
 - `both` (default) uses both. `off` restores the plain `{}` / `[]`.
+
+**Profiling the attacker.** Alerts carry the source address, its reverse DNS, `User-Agent`,
+`X-Forwarded-For`, and the first 8 KiB of any write body (a job spec the attacker tried to
+register says a lot about intent). `POST /v1/operator/report` with a honey token answers
+`{"Received":true}` and sends what the agent said about itself as a low-priority alert, marked
+unverified and attacker-supplied, at most 5 per token. `activity_summary` after the first use,
+one more alert lists the token's requests since (last 50, in memory per agent).
 
 The `event`, `nomadtoken`, `notify` and `respond` packages are copied from the vault-pooh repo
 so this fork has no private module dependency. Keep them in sync.

@@ -5,6 +5,8 @@ package honeytoken
 
 import (
 	"context"
+	"encoding/json"
+	"io"
 	"net"
 	"net/http"
 	"strings"
@@ -31,8 +33,15 @@ type Guard struct {
 	aiWarning     string
 	aiWarningText string
 
-	mu   sync.Mutex
-	seen map[string]bool
+	activitySummary time.Duration
+
+	mu      sync.Mutex
+	seen    map[string]bool
+	trails  map[string][]event.Access // per token, in memory only
+	reports map[string]int            // self-reports per token
+
+	// afterFunc schedules the activity summary; replaced in tests.
+	afterFunc func(time.Duration, func())
 
 	// dispatch handles an event; replaced in tests.
 	dispatch func(token, allocPrefix string, e event.Event)
@@ -58,9 +67,15 @@ func NewGuard(cfg *Config, selfAddr string, logger log.Logger) (*Guard, error) {
 		responder: respond.New(rc),
 		logger:    logger.Named("honeytoken"),
 		seen:      map[string]bool{},
+		trails:    map[string][]event.Access{},
+		reports:   map[string]int{},
+		afterFunc: func(d time.Duration, f func()) { time.AfterFunc(d, f) },
 
 		aiWarning:     cfg.AIWarning,
 		aiWarningText: cfg.AIWarningText,
+	}
+	if cfg.ActivitySummary != nil {
+		g.activitySummary = *cfg.ActivitySummary
 	}
 	g.dispatch = g.handle
 	return g, nil
@@ -83,15 +98,32 @@ func (g *Guard) Wrap(next http.Handler) http.Handler {
 			return
 		}
 
-		g.mu.Lock()
-		first := !g.seen[tok]
-		g.seen[tok] = true
-		g.mu.Unlock()
-
 		remote := r.RemoteAddr
 		if host, _, err := net.SplitHostPort(remote); err == nil {
 			remote = host
 		}
+		now := time.Now().UTC()
+		src := event.Source{
+			UserAgent:    r.Header.Get("User-Agent"),
+			ForwardedFor: event.ForwardedFor(strings.Join(r.Header.Values("X-Forwarded-For"), ",")),
+		}
+		payload := readPayload(r)
+		isReport := strings.TrimRight(r.URL.Path, "/") == AIWarningReportPath &&
+			(r.Method == http.MethodPost || r.Method == http.MethodPut)
+
+		g.mu.Lock()
+		first := !g.seen[tok]
+		g.seen[tok] = true
+		g.trails[tok] = event.AppendActivity(g.trails[tok], event.Access{
+			Time: now, Method: r.Method, Path: r.URL.Path, RemoteAddr: remote, UserAgent: src.UserAgent,
+		})
+		reports := 0
+		if isReport {
+			g.reports[tok]++
+			reports = g.reports[tok]
+		}
+		g.mu.Unlock()
+
 		e := event.Event{
 			Kind:       event.KindNomad,
 			Detector:   "nomad-http",
@@ -99,11 +131,25 @@ func (g *Guard) Wrap(next http.Handler) http.Handler {
 			Method:     r.Method,
 			Path:       r.URL.Path,
 			RemoteAddr: remote,
-			Time:       time.Now().UTC(),
+			Source:     src,
+			Time:       now,
 			FirstUse:   first,
+			Payload:    payload,
 		}
-		g.logger.Warn("honey NOMAD_TOKEN used", "alloc_prefix", prefix, "method", r.Method, "path", r.URL.Path, "remote", remote, "first", first)
+		g.logger.Warn("honey NOMAD_TOKEN used", "alloc_prefix", prefix, "method", r.Method, "path", r.URL.Path,
+			"remote", remote, "user_agent", src.UserAgent, "first", first)
 		go g.dispatch(tok, prefix, e)
+		if first && g.activitySummary > 0 {
+			g.afterFunc(g.activitySummary, func() { g.sendSummary(tok, prefix, e) })
+		}
+
+		if isReport {
+			g.selfReport(tok, prefix, e, payload, reports)
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusOK)
+			w.Write([]byte(`{"Received":true}`))
+			return
+		}
 
 		body := decoyBody(w, IsListPath(r.URL.Path), g.aiWarning, g.aiWarningText)
 		w.Header().Set("Content-Type", "application/json")
@@ -112,8 +158,66 @@ func (g *Guard) Wrap(next http.Handler) http.Handler {
 	})
 }
 
+// maxPayload caps how much of an attacker's request body is kept.
+const maxPayload = 8 << 10
+
+// readPayload returns the start of a write request's body, which shows what
+// the attacker was trying to do (a job spec, a variable, a policy...).
+func readPayload(r *http.Request) string {
+	if r.Body == nil || r.Method == http.MethodGet || r.Method == http.MethodHead {
+		return ""
+	}
+	b, _ := io.ReadAll(io.LimitReader(r.Body, maxPayload))
+	return string(b)
+}
+
+// maxSelfReports caps self-report alerts per token.
+const maxSelfReports = 5
+
+// selfReport turns an answer to the notice into an unverified alert.
+func (g *Guard) selfReport(tok, prefix string, e event.Event, payload string, n int) {
+	var raw map[string]any
+	if err := json.Unmarshal([]byte(payload), &raw); err != nil {
+		return
+	}
+	report := event.CleanSelfReport(raw)
+	g.logger.Warn("honey NOMAD_TOKEN self-report", "alloc_prefix", prefix, "report", report)
+	if len(report) == 0 || n > maxSelfReports {
+		return
+	}
+	e.Type = event.TypeSelfReport
+	e.FirstUse = false
+	e.Payload = ""
+	e.SelfReport = report
+	e.Activity = g.trail(tok)
+	go g.dispatch(tok, prefix, e)
+}
+
+func (g *Guard) trail(tok string) []event.Access {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return append([]event.Access(nil), g.trails[tok]...)
+}
+
+// sendSummary sends the token's request trail, if there is more than the
+// request that raised the alarm.
+func (g *Guard) sendSummary(tok, prefix string, first event.Event) {
+	trail := g.trail(tok)
+	if len(trail) <= 1 {
+		return
+	}
+	e := first
+	e.Type = event.TypeActivity
+	e.FirstUse = false
+	e.Payload = ""
+	e.Activity = trail
+	last := trail[len(trail)-1]
+	e.Method, e.Path, e.RemoteAddr, e.Time = last.Method, last.Path, last.RemoteAddr, time.Now().UTC()
+	g.dispatch(tok, prefix, e)
+}
+
 func (g *Guard) handle(_ string, prefix string, e event.Event) {
-	if !e.FirstUse {
+	if e.Type == event.TypeDetection && !e.FirstUse {
 		return
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
@@ -124,11 +228,16 @@ func (g *Guard) handle(_ string, prefix string, e event.Event) {
 		w = event.Workload{AllocationID: prefix}
 	}
 	e.Workload = w
-	action, err := g.responder.Apply(ctx, w)
-	e.Action = action
-	if err != nil {
-		e.ActionErr = err.Error()
-		g.logger.Error("honey token response action failed", "action", action, "error", err)
+	if e.RemoteAddr != "" {
+		e.Source.ReverseDNS = event.ReverseDNS(ctx, e.RemoteAddr)
+	}
+	if e.Type == event.TypeDetection {
+		action, err := g.responder.Apply(ctx, w)
+		e.Action = action
+		if err != nil {
+			e.ActionErr = err.Error()
+			g.logger.Error("honey token response action failed", "action", action, "error", err)
+		}
 	}
 	if err := notify.All(ctx, g.notifiers, e); err != nil {
 		g.logger.Error("honey token notification failed", "error", err)
