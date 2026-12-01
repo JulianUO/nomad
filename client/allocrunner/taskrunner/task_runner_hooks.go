@@ -95,6 +95,11 @@ func (tr *TaskRunner) initHooks() {
 		}, task.Secrets))
 	}
 
+	// Honey tokens run after the identity and Vault hooks so they override VAULT_TOKEN.
+	if tr.clientConfig.Honeytoken.IsEnabled() {
+		tr.runnerHooks = append(tr.runnerHooks, newHoneytokenHook(tr.clientConfig.Honeytoken, tr.Alloc(), task, hookLogger))
+	}
+
 	alloc := tr.Alloc()
 	tr.runnerHooks = append(tr.runnerHooks, []interfaces.TaskHook{
 		newLogMonHook(tr, hookLogger),
