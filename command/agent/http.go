@@ -184,6 +184,12 @@ func NewHTTPServers(agent *Agent, config *Config) ([]*HTTPServer, error) {
 		}
 	}
 
+	// Honey NOMAD_TOKEN detection wraps every HTTP server, before ACLs.
+	honeyGuard, err := newHoneyGuard(agent, config)
+	if err != nil {
+		return srvs, err
+	}
+
 	// Start the listener
 	for _, addr := range config.normalizedAddrs.HTTP {
 		lnAddr, err := net.ResolveTCPAddr("tcp", addr)
@@ -226,7 +232,7 @@ func NewHTTPServers(agent *Agent, config *Config) ([]*HTTPServer, error) {
 		// Create HTTP server with timeouts
 		httpServer := http.Server{
 			Addr:      srv.Addr,
-			Handler:   handlers.CompressHandler(srv.mux),
+			Handler:   handlers.CompressHandler(honeyGuard.Wrap(srv.mux)),
 			ConnState: makeConnState(config.TLSConfig.EnableHTTP, handshakeTimeout, maxConns, &connCount, srv.logger),
 			ErrorLog:  newHTTPServerLogger(srv.logger),
 			Protocols: protocols,
@@ -281,7 +287,7 @@ func NewHTTPServers(agent *Agent, config *Config) ([]*HTTPServer, error) {
 		// builtinServer adds a wrapper to always authenticate requests
 		httpServer := http.Server{
 			Addr:      srv.Addr,
-			Handler:   newAuthMiddleware(srv, srv.mux),
+			Handler:   honeyGuard.Wrap(newAuthMiddleware(srv, srv.mux)),
 			ErrorLog:  newHTTPServerLogger(srv.logger),
 			Protocols: protocols,
 		}

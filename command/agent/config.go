@@ -30,6 +30,7 @@ import (
 	"github.com/hashicorp/nomad/helper/pointer"
 	"github.com/hashicorp/nomad/helper/users"
 	"github.com/hashicorp/nomad/helper/winsvc"
+	"github.com/hashicorp/nomad/honeytoken"
 	"github.com/hashicorp/nomad/nomad"
 	"github.com/hashicorp/nomad/nomad/structs"
 	"github.com/hashicorp/nomad/nomad/structs/config"
@@ -205,6 +206,9 @@ type Config struct {
 
 	// Reporting is used to enable go census reporting
 	Reporting *config.ReportingConfig `hcl:"reporting,block"`
+
+	// Honeytoken configures honey VAULT_TOKEN / NOMAD_TOKEN injection and detection.
+	Honeytoken *honeytoken.Config `hcl:"honeytoken,block"`
 
 	// KEKProviders are used to wrap the Nomad keyring
 	KEKProviders []*structs.KEKProviderConfig `hcl:"keyring"`
@@ -2024,6 +2028,11 @@ func (c *Config) Merge(b *Config) *Config {
 		result.Eventlog = result.Eventlog.Merge(b.Eventlog)
 	}
 
+	// Apply the Honeytoken config
+	if b.Honeytoken != nil {
+		result.Honeytoken = result.Honeytoken.Merge(b.Honeytoken)
+	}
+
 	// Apply the Reporting Config
 	if result.Reporting == nil && b.Reporting != nil {
 		result.Reporting = b.Reporting.Copy()
@@ -2333,6 +2342,7 @@ func (c *Config) Copy() *Config {
 	nc.Limits = c.Limits.Copy()
 	nc.Audit = c.Audit.Copy()
 	nc.Reporting = c.Reporting.Copy()
+	nc.Honeytoken = c.Honeytoken.Copy()
 	nc.KEKProviders = helper.CopySlice(c.KEKProviders)
 	nc.ExtraKeysHCL = slices.Clone(c.ExtraKeysHCL)
 	return &nc
