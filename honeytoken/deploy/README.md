@@ -1,0 +1,22 @@
+# Deploying the patched Nomad
+
+1. **Build.** Tag the branch `honeytoken-<nomad version>-<rev>` (for example
+   `honeytoken-2.1.1-1`). `.github/workflows/honeytoken-release.yml` builds
+   linux amd64/arm64 zips with the UI, publishes a GitHub release and, when the
+   `HONEYTOKEN_S3_BUCKET` and `HONEYTOKEN_AWS_ROLE_ARN` repository variables are
+   set, copies them to `s3://<bucket>/nomad/2.1.1-honeytoken.1/`. The binary
+   reports `Nomad v2.1.1+honeytoken.1`.
+2. **Image (preferred).** `packer/nomad-honeytoken.pkr.hcl` shows the
+   provisioners that replace the stock Nomad install. `install-nomad.sh`
+   verifies the checksum and refuses a binary that is not the honeytoken build.
+3. **Terraform.** `terraform/nomad-server-cluster.tf` picks the AMI by its
+   `nomad_version` tag, or with `nomad_binary_source = "s3"` installs the
+   binary at boot from S3.
+
+Clients need the patched binary too: the honey `VAULT_TOKEN`/`NOMAD_TOKEN`
+injection runs in the client task runner. Servers need it for the
+`NOMAD_TOKEN` guard on their HTTP API.
+
+To move to a new upstream Nomad release: cherry-pick the honeytoken commits
+onto the new `vX.Y.Z` tag, run the workflow on the branch, then tag
+`honeytoken-X.Y.Z-1`.
