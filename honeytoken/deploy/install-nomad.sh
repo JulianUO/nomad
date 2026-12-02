@@ -2,7 +2,7 @@
 # Installs our patched Nomad build from its GitHub release. Used by the Packer
 # image (preferred) and by instance user data as the fallback.
 #
-#   NOMAD_HT_VERSION=2.1.1-honeytoken.1   (required; release tag is honeytoken-2.1.1-1)
+#   NOMAD_HT_VERSION=2.1.2-dev-honeytoken.1 (required; release tag is honeytoken-2.1.2-1)
 #   NOMAD_HT_REPO=JulianUO/nomad          (default)
 #   NOMAD_HT_GITHUB_TOKEN=...             (only while the repo is private; needs read access to it)
 #   NOMAD_HT_ZIP=/tmp/nomad.zip           (or: use a zip already on disk, e.g. uploaded by Packer)
@@ -10,10 +10,10 @@
 #   NOMAD_HT_INSTALL_DIR=/usr/local/bin   (default)
 set -euo pipefail
 
-: "${NOMAD_HT_VERSION:?set NOMAD_HT_VERSION, e.g. 2.1.1-honeytoken.1}"
-[[ "$NOMAD_HT_VERSION" =~ ^([0-9]+\.[0-9]+\.[0-9]+)-honeytoken\.([0-9]+)$ ]] \
-  || { echo "NOMAD_HT_VERSION must look like 2.1.1-honeytoken.1" >&2; exit 1; }
-tag="honeytoken-${BASH_REMATCH[1]}-${BASH_REMATCH[2]}"
+: "${NOMAD_HT_VERSION:?set NOMAD_HT_VERSION, e.g. 2.1.2-dev-honeytoken.1}"
+[[ "$NOMAD_HT_VERSION" =~ ^([0-9]+\.[0-9]+\.[0-9]+)(-[a-z0-9.]+)?-honeytoken\.([0-9]+)$ ]] \
+  || { echo "NOMAD_HT_VERSION must look like 2.1.2-dev-honeytoken.1" >&2; exit 1; }
+tag="honeytoken-${BASH_REMATCH[1]}-${BASH_REMATCH[3]}"
 repo=${NOMAD_HT_REPO:-JulianUO/nomad}
 dir=${NOMAD_HT_INSTALL_DIR:-/usr/local/bin}
 case "$(uname -m)" in

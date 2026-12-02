@@ -3,13 +3,15 @@ name: honeytoken-release
 #
 # - Push to a honeytoken or claude/ branch, or run manually: build and keep the zips as
 #   workflow artifacts (for testing).
-# - Push a tag honeytoken-<nomad version>-<rev>, e.g. honeytoken-2.1.1-1:
+# - Push a tag honeytoken-<nomad version>-<rev>, e.g. honeytoken-2.1.2-1:
 #   build and publish a GitHub release (zips + SHA256SUMS). Once the repo is
 #   public, anyone can download them from
 #   https://github.com/<owner>/nomad/releases/download/<tag>/<file>.
 #
-# The binary reports "Nomad v2.1.1+honeytoken.1". Only the version metadata
-# changes, so Nomad's server version checks still see 2.1.1.
+# The tag uses the X.Y.Z from version/version.go. The binary keeps upstream's
+# version and prerelease and adds metadata, e.g. "Nomad v2.1.2-dev+honeytoken.1"
+# (zips named nomad_2.1.2-dev-honeytoken.1_linux_amd64.zip). Only the metadata
+# changes, so Nomad's server version checks are unaffected.
 on:
   push:
     branches: [honeytoken, "honeytoken-*", "claude/**"]
@@ -31,18 +33,20 @@ jobs:
         id: v
         run: |
           base=$(sed -n 's/^[[:space:]]*Version = "\(.*\)"/\1/p' version/version.go)
+          pre=$(sed -n 's/^[[:space:]]*VersionPrerelease = "\(.*\)"/\1/p' version/version.go)
+          full="${base}${pre:+-$pre}"
           if [[ "$GITHUB_REF_TYPE" == tag ]]; then
             [[ "$GITHUB_REF_NAME" =~ ^honeytoken-([0-9]+\.[0-9]+\.[0-9]+)-([0-9]+)$ ]] \
-              || { echo "tag must look like honeytoken-2.1.1-1"; exit 1; }
+              || { echo "tag must look like honeytoken-2.1.2-1"; exit 1; }
             [[ "${BASH_REMATCH[1]}" == "$base" ]] \
               || { echo "tag says ${BASH_REMATCH[1]} but version/version.go says $base"; exit 1; }
             meta="honeytoken.${BASH_REMATCH[2]}"
           else
             meta="honeytoken.dev.${GITHUB_SHA::7}"
           fi
-          echo "base=$base" >> "$GITHUB_OUTPUT"
+          echo "base=$full" >> "$GITHUB_OUTPUT"
           echo "meta=$meta" >> "$GITHUB_OUTPUT"
-          echo "name=${base}-${meta}" >> "$GITHUB_OUTPUT"
+          echo "name=${full}-${meta}" >> "$GITHUB_OUTPUT"
       - name: Build dependencies
         run: make deps
       - uses: ./.github/actions/setup-js

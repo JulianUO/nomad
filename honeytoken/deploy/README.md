@@ -1,11 +1,11 @@
 # Deploying the patched Nomad
 
 1. **Build.** Tag the branch `honeytoken-<nomad version>-<rev>` (for example
-   `honeytoken-2.1.1-1`). `.github/workflows/honeytoken-release.yml` builds
+   `honeytoken-2.1.2-1`). `.github/workflows/honeytoken-release.yml` builds
    linux amd64/arm64 zips with the UI and publishes them with a SHA256SUMS file
    as a GitHub release. Once the repo is public they download without auth from
-   `https://github.com/JulianUO/nomad/releases/download/honeytoken-2.1.1-1/nomad_2.1.1-honeytoken.1_linux_amd64.zip`.
-   The binary reports `Nomad v2.1.1+honeytoken.1`.
+   `https://github.com/JulianUO/nomad/releases/download/honeytoken-2.1.2-1/nomad_2.1.2-dev-honeytoken.1_linux_amd64.zip`.
+   The binary reports `Nomad v2.1.2-dev+honeytoken.1`.
 2. **Image (preferred).** `packer/nomad-honeytoken.pkr.hcl` shows the
    provisioners that replace the stock Nomad install. `install-nomad.sh`
    verifies the checksum and refuses a binary that is not the honeytoken build.
@@ -20,6 +20,6 @@ Clients need the patched binary too: the honey `VAULT_TOKEN`/`NOMAD_TOKEN`
 injection runs in the client task runner. Servers need it for the
 `NOMAD_TOKEN` guard on their HTTP API.
 
-To move to a new upstream Nomad release: cherry-pick the honeytoken commits
-onto the new `vX.Y.Z` tag, run the workflow on the branch, then tag
-`honeytoken-X.Y.Z-1`.
+To pick up newer upstream Nomad: merge upstream main into this fork's main,
+check the honeytoken tests still pass, then tag
+`honeytoken-<X.Y.Z from version/version.go>-<rev>`.

@@ -4,7 +4,7 @@
 
 variable "nomad_honeytoken_version" {
   type        = string
-  description = "Release name from the honeytoken-release workflow, e.g. 2.1.1-honeytoken.1"
+  description = "Release name from the honeytoken-release workflow, e.g. 2.1.2-dev-honeytoken.1"
 }
 
 variable "nomad_github_token" {
@@ -26,7 +26,7 @@ build {
   # Downloads the zip from the GitHub release and checks its SHA256SUMS. The
   # image needs curl and unzip. To avoid putting a token on the builder while
   # the repo is private, download on the Packer host instead
-  # (gh release download honeytoken-2.1.1-1 -R JulianUO/nomad) and pass the zip
+  # (gh release download honeytoken-2.1.2-1 -R JulianUO/nomad) and pass the zip
   # with a "file" provisioner plus NOMAD_HT_ZIP / NOMAD_HT_SHA256.
   provisioner "shell" {
     environment_vars = [

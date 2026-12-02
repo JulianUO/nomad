@@ -18,7 +18,7 @@ variable "nomad_binary_source" {
 
 variable "nomad_honeytoken_version" {
   type        = string
-  description = "e.g. 2.1.1-honeytoken.1"
+  description = "e.g. 2.1.2-dev-honeytoken.1"
 }
 
 variable "nomad_release_repo" {
