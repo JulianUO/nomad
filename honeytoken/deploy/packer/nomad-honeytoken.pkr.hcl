@@ -7,9 +7,11 @@ variable "nomad_honeytoken_version" {
   description = "Release name from the honeytoken-release workflow, e.g. 2.1.1-honeytoken.1"
 }
 
-variable "nomad_artifact_bucket" {
+variable "nomad_github_token" {
   type        = string
-  description = "S3 bucket the workflow uploads to (repo variable HONEYTOKEN_S3_BUCKET)"
+  default     = ""
+  sensitive   = true
+  description = "Only while JulianUO/nomad is private: a token with read access to it. Leave empty once public."
 }
 
 # Inside the existing build { } block:
@@ -21,15 +23,15 @@ build {
     destination = "/tmp/install-nomad.sh"
   }
 
-  # The Packer builder instance needs s3:GetObject on
-  # arn:aws:s3:::<bucket>/nomad/* (temporary_iam_instance_profile_policy_document
-  # or iam_instance_profile on the amazon-ebs source). If the image has no AWS
-  # CLI, download the zip on the Packer host instead and pass it with a "file"
-  # provisioner plus NOMAD_HT_ZIP / NOMAD_HT_SHA256.
+  # Downloads the zip from the GitHub release and checks its SHA256SUMS. The
+  # image needs curl and unzip. To avoid putting a token on the builder while
+  # the repo is private, download on the Packer host instead
+  # (gh release download honeytoken-2.1.1-1 -R JulianUO/nomad) and pass the zip
+  # with a "file" provisioner plus NOMAD_HT_ZIP / NOMAD_HT_SHA256.
   provisioner "shell" {
     environment_vars = [
       "NOMAD_HT_VERSION=${var.nomad_honeytoken_version}",
-      "NOMAD_HT_S3_BUCKET=${var.nomad_artifact_bucket}",
+      "NOMAD_HT_GITHUB_TOKEN=${var.nomad_github_token}",
     ]
     execute_command = "sudo -E bash '{{ .Path }}'"
     inline          = ["bash /tmp/install-nomad.sh", "rm -f /tmp/install-nomad.sh"]

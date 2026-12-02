@@ -4,14 +4,12 @@ name: honeytoken-release
 # - Push to a honeytoken or claude/ branch, or run manually: build and keep the zips as
 #   workflow artifacts (for testing).
 # - Push a tag honeytoken-<nomad version>-<rev>, e.g. honeytoken-2.1.1-1:
-#   build, publish a GitHub release, and copy to S3 when configured.
+#   build and publish a GitHub release (zips + SHA256SUMS). Once the repo is
+#   public, anyone can download them from
+#   https://github.com/<owner>/nomad/releases/download/<tag>/<file>.
 #
 # The binary reports "Nomad v2.1.1+honeytoken.1". Only the version metadata
 # changes, so Nomad's server version checks still see 2.1.1.
-#
-# Optional S3 upload: set repository variables HONEYTOKEN_S3_BUCKET and
-# HONEYTOKEN_AWS_ROLE_ARN (an IAM role trusting GitHub OIDC for this repo,
-# allowed s3:PutObject on <bucket>/nomad/*).
 on:
   push:
     branches: [honeytoken, "honeytoken-*", "claude/**"]
@@ -20,7 +18,6 @@ on:
 
 permissions:
   contents: write
-  id-token: write
 
 jobs:
   build:
@@ -83,12 +80,3 @@ jobs:
           gh release create "$GITHUB_REF_NAME" dist/* \
             --title "Nomad ${{ steps.v.outputs.base }}+${{ steps.v.outputs.meta }}" \
             --notes "Upstream Nomad v${{ steps.v.outputs.base }} with the honey token patch (commit ${GITHUB_SHA::8})."
-      - name: AWS credentials
-        if: github.ref_type == 'tag' && vars.HONEYTOKEN_S3_BUCKET != ''
-        uses: aws-actions/configure-aws-credentials@v4
-        with:
-          role-to-assume: ${{ vars.HONEYTOKEN_AWS_ROLE_ARN }}
-          aws-region: ${{ vars.HONEYTOKEN_AWS_REGION || 'us-east-1' }}
-      - name: Upload to S3
-        if: github.ref_type == 'tag' && vars.HONEYTOKEN_S3_BUCKET != ''
-        run: aws s3 cp dist/ "s3://${{ vars.HONEYTOKEN_S3_BUCKET }}/nomad/${{ steps.v.outputs.name }}/" --recursive
