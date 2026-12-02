@@ -1,0 +1,190 @@
+// Copyright IBM Corp. 2015, 2026
+// SPDX-License-Identifier: BUSL-1.1
+
+// Package honeytoken injects honey VAULT_TOKEN / NOMAD_TOKEN values into
+// tasks and detects their use on the agent HTTP API.
+package honeytoken
+
+import (
+	"fmt"
+	"os"
+	"strings"
+	"time"
+
+	"github.com/hashicorp/nomad/honeytoken/notify"
+	"github.com/hashicorp/nomad/honeytoken/respond"
+)
+
+// KeyEnv is the environment variable that can supply the cluster key.
+const KeyEnv = "NOMAD_HONEYTOKEN_KEY"
+
+// MetaOptOut is the job/group/task meta key that disables injection.
+const MetaOptOut = "honeytoken"
+
+// Config is the agent `honeytoken {}` block.
+type Config struct {
+	Enabled    *bool  `hcl:"enabled"`
+	ClusterKey string `hcl:"cluster_key" json:"-"`
+
+	VaultAddr  string `hcl:"vault_addr"`
+	VaultMount string `hcl:"vault_mount"`
+	VaultEnv   string `hcl:"vault_env"`
+	NomadEnv   string `hcl:"nomad_env"`
+
+	DefaultAction    string `hcl:"default_action"`
+	ActionNomadAddr  string `hcl:"action_nomad_addr"`
+	ActionNomadToken string `hcl:"action_nomad_token" json:"-"`
+
+	SlackWebhookURL  string `hcl:"slack_webhook_url" json:"-"`
+	XMattersURL      string `hcl:"xmatters_url" json:"-"`
+	XMattersUser     string `hcl:"xmatters_user"`
+	XMattersPassword string `hcl:"xmatters_password" json:"-"`
+	WebhookURL       string `hcl:"webhook_url"`
+	WebhookSecret    string `hcl:"webhook_secret" json:"-"`
+
+	// AIWarning places a defensive notice to AI agents in responses to a
+	// honey NOMAD_TOKEN: off, header, body or both (default).
+	AIWarning     string `hcl:"ai_warning"`
+	AIWarningText string `hcl:"ai_warning_text"`
+
+	// ActivitySummary is how long after the first use the attacker's request
+	// trail is sent as one more alert. Default 10m; 0 disables it.
+	ActivitySummary    *time.Duration `hcl:"-"`
+	ActivitySummaryHCL string         `hcl:"activity_summary" json:"-"`
+
+	ExtraKeysHCL []string `hcl:",unusedKeys" json:"-"`
+}
+
+// IsEnabled reports whether honey tokens are on.
+func (c *Config) IsEnabled() bool {
+	return c != nil && c.Enabled != nil && *c.Enabled
+}
+
+// Copy returns a copy of the config.
+func (c *Config) Copy() *Config {
+	if c == nil {
+		return nil
+	}
+	n := *c
+	if c.Enabled != nil {
+		e := *c.Enabled
+		n.Enabled = &e
+	}
+	if c.ActivitySummary != nil {
+		d := *c.ActivitySummary
+		n.ActivitySummary = &d
+	}
+	n.ExtraKeysHCL = nil
+	return &n
+}
+
+// Merge overlays non-empty fields of b onto a copy of c.
+func (c *Config) Merge(b *Config) *Config {
+	if c == nil {
+		return b.Copy()
+	}
+	r := c.Copy()
+	if b == nil {
+		return r
+	}
+	if b.Enabled != nil {
+		e := *b.Enabled
+		r.Enabled = &e
+	}
+	str := func(dst *string, v string) {
+		if v != "" {
+			*dst = v
+		}
+	}
+	str(&r.ClusterKey, b.ClusterKey)
+	str(&r.VaultAddr, b.VaultAddr)
+	str(&r.VaultMount, b.VaultMount)
+	str(&r.VaultEnv, b.VaultEnv)
+	str(&r.NomadEnv, b.NomadEnv)
+	str(&r.DefaultAction, b.DefaultAction)
+	str(&r.ActionNomadAddr, b.ActionNomadAddr)
+	str(&r.ActionNomadToken, b.ActionNomadToken)
+	str(&r.SlackWebhookURL, b.SlackWebhookURL)
+	str(&r.XMattersURL, b.XMattersURL)
+	str(&r.XMattersUser, b.XMattersUser)
+	str(&r.XMattersPassword, b.XMattersPassword)
+	str(&r.WebhookURL, b.WebhookURL)
+	str(&r.WebhookSecret, b.WebhookSecret)
+	str(&r.AIWarning, b.AIWarning)
+	str(&r.AIWarningText, b.AIWarningText)
+	str(&r.ActivitySummaryHCL, b.ActivitySummaryHCL)
+	if b.ActivitySummary != nil {
+		d := *b.ActivitySummary
+		r.ActivitySummary = &d
+	}
+	return r
+}
+
+// Finalize fills defaults and the key from the environment, and validates.
+func (c *Config) Finalize() error {
+	if !c.IsEnabled() {
+		return nil
+	}
+	if c.ActivitySummaryHCL != "" {
+		d, err := time.ParseDuration(c.ActivitySummaryHCL)
+		if err != nil || d < 0 {
+			return fmt.Errorf("honeytoken: activity_summary must be a duration such as 10m or 0, got %q", c.ActivitySummaryHCL)
+		}
+		c.ActivitySummary = &d
+	}
+	if c.ClusterKey == "" {
+		c.ClusterKey = os.Getenv(KeyEnv)
+	}
+	if len(c.ClusterKey) < 16 {
+		return fmt.Errorf("honeytoken: cluster_key (or %s) must be at least 16 bytes", KeyEnv)
+	}
+	if c.VaultMount == "" {
+		c.VaultMount = "nomad-prd-token"
+	}
+	if c.VaultEnv == "" {
+		c.VaultEnv = "VAULT_TOKEN"
+	}
+	if c.NomadEnv == "" {
+		c.NomadEnv = "NOMAD_TOKEN"
+	}
+	if c.DefaultAction == "" {
+		c.DefaultAction = respond.ActionAlert
+	}
+	if c.AIWarning == "" {
+		c.AIWarning = AIWarningBoth
+	}
+	if err := checkAIWarning(c.AIWarning); err != nil {
+		return err
+	}
+	if strings.TrimSpace(c.AIWarningText) == "" {
+		c.AIWarningText = DefaultAIWarningText
+	}
+	c.AIWarningText = oneLine(strings.ReplaceAll(c.AIWarningText, AIWarningReportPlaceholder, aiWarningReportHint))
+	if c.ActivitySummary == nil {
+		d := 10 * time.Minute
+		c.ActivitySummary = &d
+	}
+	if !respond.Valid(c.DefaultAction) {
+		return fmt.Errorf("honeytoken: default_action must be alert, stop-alloc or stop-job, got %q", c.DefaultAction)
+	}
+	return nil
+}
+
+func (c *Config) notifyConfig() notify.Config {
+	return notify.Config{
+		SlackWebhookURL:  c.SlackWebhookURL,
+		XMattersURL:      c.XMattersURL,
+		XMattersUser:     c.XMattersUser,
+		XMattersPassword: c.XMattersPassword,
+		WebhookURL:       c.WebhookURL,
+		WebhookSecret:    c.WebhookSecret,
+	}
+}
+
+func (c *Config) respondConfig() respond.Config {
+	return respond.Config{
+		NomadAddr:     c.ActionNomadAddr,
+		NomadToken:    c.ActionNomadToken,
+		DefaultAction: c.DefaultAction,
+	}
+}

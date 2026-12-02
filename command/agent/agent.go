@@ -897,6 +897,14 @@ func convertClientConfig(agentConfig *Config) (*clientconfig.Config, error) {
 	if conf == nil {
 		conf = clientconfig.DefaultConfig()
 	}
+
+	if agentConfig.Honeytoken.IsEnabled() {
+		ht := agentConfig.Honeytoken.Copy()
+		if err := ht.Finalize(); err != nil {
+			return nil, err
+		}
+		conf.Honeytoken = ht
+	}
 	conf.Servers = agentConfig.Client.Servers
 	conf.DevMode = agentConfig.DevMode
 	conf.EnableDebug = agentConfig.EnableDebug
