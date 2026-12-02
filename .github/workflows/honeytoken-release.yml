@@ -1,3 +1,6 @@
+# Copyright IBM Corp. 2015, 2026
+# SPDX-License-Identifier: BUSL-1.1
+
 name: honeytoken-release
 # Builds our patched Nomad (upstream release + honey token patch).
 #
@@ -44,9 +47,11 @@ jobs:
           else
             meta="honeytoken.dev.${GITHUB_SHA::7}"
           fi
-          echo "base=$full" >> "$GITHUB_OUTPUT"
-          echo "meta=$meta" >> "$GITHUB_OUTPUT"
-          echo "name=${full}-${meta}" >> "$GITHUB_OUTPUT"
+          {
+            echo "base=$full"
+            echo "meta=$meta"
+            echo "name=${full}-${meta}"
+          } >> "$GITHUB_OUTPUT"
       - name: Build dependencies
         run: make deps
       - uses: ./.github/actions/setup-js
@@ -71,7 +76,7 @@ jobs:
             (cd "build/$arch" && zip -q "../../dist/nomad_${{ steps.v.outputs.name }}_linux_${arch}.zip" nomad)
           done
           ./build/amd64/nomad version
-          (cd dist && sha256sum *.zip > "nomad_${{ steps.v.outputs.name }}_SHA256SUMS" && cat *SHA256SUMS)
+          (cd dist && sha256sum -- *.zip > "nomad_${{ steps.v.outputs.name }}_SHA256SUMS" && cat -- *SHA256SUMS)
       - uses: actions/upload-artifact@v4
         with:
           name: nomad_${{ steps.v.outputs.name }}

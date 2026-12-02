@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# Copyright IBM Corp. 2015, 2026
+# SPDX-License-Identifier: BUSL-1.1
 # Installs our patched Nomad build from its GitHub release. Used by the Packer
 # image (preferred) and by instance user data as the fallback.
 #

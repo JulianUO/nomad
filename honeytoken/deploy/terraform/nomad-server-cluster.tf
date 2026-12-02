@@ -1,3 +1,6 @@
+# Copyright IBM Corp. 2015, 2026
+# SPDX-License-Identifier: BUSL-1.1
+
 # Example only: pieces to add to the nomad-server-cluster module.
 #
 # Preferred: the AMI already contains the patched Nomad (see ../packer).

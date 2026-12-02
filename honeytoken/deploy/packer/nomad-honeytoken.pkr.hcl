@@ -1,3 +1,6 @@
+# Copyright IBM Corp. 2015, 2026
+# SPDX-License-Identifier: BUSL-1.1
+
 # Example only: merge these pieces into the existing Nomad server/client Packer
 # template. Replace the step that installs stock Nomad (releases.hashicorp.com
 # download or the hashicorp apt/yum repo) with the provisioners below.
