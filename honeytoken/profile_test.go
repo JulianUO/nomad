@@ -18,7 +18,7 @@ import (
 
 func waitEvents(t *testing.T, events *[]event.Event, mu *sync.Mutex, n int) []event.Event {
 	t.Helper()
-	for i := 0; i < 100; i++ {
+	for range 100 {
 		mu.Lock()
 		if len(*events) >= n {
 			out := append([]event.Event(nil), (*events)...)
@@ -80,7 +80,7 @@ func TestProfile_SelfReport(t *testing.T) {
 
 func TestProfile_SelfReportsAreCapped(t *testing.T) {
 	g, events, mu := testGuard(t)
-	for i := 0; i < maxSelfReports+3; i++ {
+	for range maxSelfReports + 3 {
 		honeyDo(t, g, "POST", AIWarningReportPath, `{"operator":"x"}`, nil)
 	}
 	time.Sleep(50 * time.Millisecond)

@@ -40,9 +40,21 @@ jobs:
           go install github.com/securego/gosec/v2/cmd/gosec@v2.30.0
           "$(go env GOPATH)/bin/gosec" -quiet ./honeytoken/...
       - name: govulncheck on the nomad binary (known CVEs reachable from our build)
+        # Fails when a reachable vulnerability has a fixed version (bump it).
+        # Reachable ones with no fix anywhere yet are listed as warnings.
         run: |
           go install golang.org/x/vuln/cmd/govulncheck@v1.10.0
-          "$(go env GOPATH)/bin/govulncheck" -tags "codegen_generated release" .
+          "$(go env GOPATH)/bin/govulncheck" -format json -tags "codegen_generated release" . > vulns.json
+          jq -r 'select(.finding and .finding.trace[0].function)
+                 | .finding | [.osv, (.fixed_version // "none"), .trace[0].module, .trace[0].version] | @tsv' vulns.json \
+            | sort -u > called.tsv
+          awk -F'\t' '$2 == "none" {printf "::warning::%s in %s %s is reachable and has no fixed version yet\n", $1, $3, $4}' called.tsv
+          fixable=$(awk -F'\t' '$2 != "none"' called.tsv)
+          if [ -n "$fixable" ]; then
+            echo "Reachable vulnerabilities with a fix available (id, fixed in, module, current):"
+            echo "$fixable"
+            exit 1
+          fi
 
   build:
     runs-on: ubuntu-latest
