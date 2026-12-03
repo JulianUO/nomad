@@ -138,23 +138,27 @@ func (g *Guard) Wrap(next http.Handler) http.Handler {
 		}
 		g.logger.Warn("honey NOMAD_TOKEN used", "alloc_prefix", prefix, "method", r.Method, "path", r.URL.Path,
 			"remote", remote, "user_agent", src.UserAgent, "first", first)
-		go g.dispatch(tok, prefix, e)
-		if first && g.activitySummary > 0 {
-			g.afterFunc(g.activitySummary, func() { g.sendSummary(tok, prefix, e) })
+		if first {
+			// Later uses are only logged and trailed; dispatching each one
+			// would let an attacker pile up goroutines by hammering the API.
+			go g.dispatch(tok, prefix, e)
+			if g.activitySummary > 0 {
+				g.afterFunc(g.activitySummary, func() { g.sendSummary(tok, prefix, e) })
+			}
 		}
 
 		if isReport {
 			g.selfReport(tok, prefix, e, payload, reports)
 			w.Header().Set("Content-Type", "application/json")
 			w.WriteHeader(http.StatusOK)
-			w.Write([]byte(`{"Received":true}`))
+			_, _ = w.Write([]byte(`{"Received":true}`))
 			return
 		}
 
 		body := decoyBody(w, IsListPath(r.URL.Path), g.aiWarning, g.aiWarningText)
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusOK)
-		w.Write(body)
+		_, _ = w.Write(body)
 	})
 }
 

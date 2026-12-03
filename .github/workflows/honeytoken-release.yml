@@ -25,13 +25,35 @@ permissions:
   contents: write
 
 jobs:
+  security:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.27.x"
+          check-latest: true
+      - name: gosec on the honey token code
+        run: |
+          go install github.com/securego/gosec/v2/cmd/gosec@v2.30.0
+          "$(go env GOPATH)/bin/gosec" -quiet ./honeytoken/...
+      - name: govulncheck on the nomad binary (known CVEs reachable from our build)
+        run: |
+          go install golang.org/x/vuln/cmd/govulncheck@v1.10.0
+          "$(go env GOPATH)/bin/govulncheck" -tags "codegen_generated release" .
+
   build:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
         with:
-          go-version-file: .go-version
+          # Latest patch of the Go line upstream pins, so the binary gets
+          # every stdlib security fix.
+          go-version: "1.27.x"
+          check-latest: true
       - name: Work out version
         id: v
         run: |

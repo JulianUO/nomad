@@ -40,7 +40,7 @@ env:
   VAULT_VERSION: 1.4.1
 jobs:
   test-windows:
-    runs-on: 'windows-2022-16core'
+    runs-on: ${{ github.repository_owner == 'hashicorp' && 'windows-2022-16core' || 'windows-2022' }}
     env:
       GOTESTSUM_PATH: c:\tmp\test-reports
     steps:

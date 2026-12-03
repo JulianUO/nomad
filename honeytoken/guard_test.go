@@ -75,7 +75,7 @@ func TestGuard_HoneyTokenGetsEmpty200(t *testing.T) {
 	time.Sleep(50 * time.Millisecond)
 	mu.Lock()
 	defer mu.Unlock()
-	must.Len(t, 3, *events)
+	must.Len(t, 1, *events) // only the first use dispatches; later ones are logged
 	firsts := 0
 	for _, e := range *events {
 		must.Eq(t, event.KindNomad, e.Kind)
