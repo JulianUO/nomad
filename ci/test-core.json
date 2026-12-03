@@ -30,6 +30,7 @@
     "command/agent/...",
     "command/ui/...",
     "helper/...",
+    "honeytoken/...",
     "internal/...",
     "lib/...",
     "nomad/auth/...",
