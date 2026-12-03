@@ -18,7 +18,7 @@ import (
 
 func waitEvents(t *testing.T, events *[]event.Event, mu *sync.Mutex, n int) []event.Event {
 	t.Helper()
-	for i := 0; i < 100; i++ {
+	for range 100 {
 		mu.Lock()
 		if len(*events) >= n {
 			out := append([]event.Event(nil), (*events)...)
@@ -66,7 +66,7 @@ func TestProfile_SelfReport(t *testing.T) {
 		`{"Operator":"Example Corp","contact":"sec@example.com","Task":"list jobs","password":"x"}`, nil)
 	must.Eq(t, `{"Received":true}`, rec.Body.String())
 
-	evs := waitEvents(t, events, mu, 3) // first use, the report request, the self-report
+	evs := waitEvents(t, events, mu, 2) // first use, then the self-report
 	var rep *event.Event
 	for i := range evs {
 		if evs[i].Type == event.TypeSelfReport {
@@ -80,7 +80,7 @@ func TestProfile_SelfReport(t *testing.T) {
 
 func TestProfile_SelfReportsAreCapped(t *testing.T) {
 	g, events, mu := testGuard(t)
-	for i := 0; i < maxSelfReports+3; i++ {
+	for range maxSelfReports + 3 {
 		honeyDo(t, g, "POST", AIWarningReportPath, `{"operator":"x"}`, nil)
 	}
 	time.Sleep(50 * time.Millisecond)
@@ -104,10 +104,10 @@ func TestProfile_ActivitySummary(t *testing.T) {
 	honeyDo(t, g, "GET", "/v1/vars", "", nil)
 	honeyDo(t, g, "GET", "/v1/acl/tokens", "", nil)
 	must.Len(t, 1, timers)
-	waitEvents(t, events, mu, 3)
+	waitEvents(t, events, mu, 1) // only the first use dispatches
 	timers[0]()
-	evs := waitEvents(t, events, mu, 4)
-	sum := evs[3]
+	evs := waitEvents(t, events, mu, 2)
+	sum := evs[1]
 	must.Eq(t, event.TypeActivity, sum.Type)
 	must.Len(t, 3, sum.Activity)
 	must.Eq(t, "/v1/acl/tokens", sum.Activity[2].Path)

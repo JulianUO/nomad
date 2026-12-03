@@ -35,7 +35,7 @@ jobs:
   tests:
     needs:
       - pre-test
-    runs-on: ${{ endsWith(github.repository, '-enterprise') && fromJSON('["self-hosted", "ondemand", "linux", "type=m7a.2xlarge;m6a.2xlarge"]') || 'custom-ubuntu-22.04-medium' }}
+    runs-on: ${{ endsWith(github.repository, '-enterprise') && fromJSON('["self-hosted", "ondemand", "linux", "type=m7a.2xlarge;m6a.2xlarge"]') || (github.repository_owner == 'hashicorp' && 'custom-ubuntu-22.04-medium' || 'ubuntu-22.04') }}
     timeout-minutes: 30
     defaults:
       run:

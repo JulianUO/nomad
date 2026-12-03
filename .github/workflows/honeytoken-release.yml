@@ -25,13 +25,47 @@ permissions:
   contents: write
 
 jobs:
+  security:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+      - uses: actions/setup-go@4b73464bb391d4059bd26b0524d20df3927bd417 # v6.3.0
+        with:
+          go-version: "1.27.x"
+          check-latest: true
+      - name: gosec on the honey token code
+        run: |
+          go install github.com/securego/gosec/v2/cmd/gosec@v2.30.0
+          "$(go env GOPATH)/bin/gosec" -quiet ./honeytoken/...
+      - name: govulncheck on the nomad binary (known CVEs reachable from our build)
+        # Fails when a reachable vulnerability has a fixed version (bump it).
+        # Reachable ones with no fix anywhere yet are listed as warnings.
+        run: |
+          go install golang.org/x/vuln/cmd/govulncheck@v1.10.0
+          "$(go env GOPATH)/bin/govulncheck" -format json -tags "codegen_generated release" . > vulns.json
+          jq -r 'select(.finding and .finding.trace[0].function)
+                 | .finding | [.osv, (.fixed_version // "none"), .trace[0].module, .trace[0].version] | @tsv' vulns.json \
+            | sort -u > called.tsv
+          awk -F'\t' '$2 == "none" {printf "::warning::%s in %s %s is reachable and has no fixed version yet\n", $1, $3, $4}' called.tsv
+          fixable=$(awk -F'\t' '$2 != "none"' called.tsv)
+          if [ -n "$fixable" ]; then
+            echo "Reachable vulnerabilities with a fix available (id, fixed in, module, current):"
+            echo "$fixable"
+            exit 1
+          fi
+
   build:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+      - uses: actions/setup-go@4b73464bb391d4059bd26b0524d20df3927bd417 # v6.3.0
         with:
-          go-version-file: .go-version
+          # Latest patch of the Go line upstream pins, so the binary gets
+          # every stdlib security fix.
+          go-version: "1.27.x"
+          check-latest: true
       - name: Work out version
         id: v
         run: |
@@ -77,7 +111,7 @@ jobs:
           done
           ./build/amd64/nomad version
           (cd dist && sha256sum -- *.zip > "nomad_${{ steps.v.outputs.name }}_SHA256SUMS" && cat -- *SHA256SUMS)
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f # v7.0.0
         with:
           name: nomad_${{ steps.v.outputs.name }}
           path: dist/*

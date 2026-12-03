@@ -23,6 +23,8 @@ on:
 
 jobs:
   send-notification:
+    # Posts to HashiCorp's Slack; forks have no webhook for it.
+    if: github.repository_owner == 'hashicorp'
     runs-on: ${{ endsWith(github.repository, '-enterprise') && fromJSON('["self-hosted", "ondemand", "linux"]') || 'ubuntu-22.04' }}
     steps:
       - name: Retrieve Vault-hosted Secrets

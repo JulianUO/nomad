@@ -25,7 +25,7 @@ func TestRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for i := 0; i < 500; i++ {
+	for range 500 {
 		alloc := randomUUID()
 		tok, err := c.Encode(alloc)
 		if err != nil {
@@ -51,7 +51,7 @@ func TestRoundTrip(t *testing.T) {
 func TestRejectsRealTokensAndOtherKeys(t *testing.T) {
 	c, _ := New([]byte("0123456789abcdef0123456789abcdef"))
 	other, _ := New([]byte("fedcba9876543210fedcba9876543210"))
-	for i := 0; i < 2000; i++ {
+	for range 2000 {
 		if _, ok := c.Decode(randomUUID()); ok {
 			t.Fatal("random UUID recognised as honey token")
 		}

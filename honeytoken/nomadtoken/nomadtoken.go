@@ -126,7 +126,7 @@ func formatUUID(payload *big.Int) string {
 	// bits are numbered from the most significant end of the 128-bit UUID.
 	get := func(i int) uint { return payload.Bit(121 - i) }
 	pi := 0
-	for bit := 0; bit < 128; bit++ {
+	for bit := range 128 {
 		var v uint
 		switch {
 		case bit >= 48 && bit < 52: // version 4 = 0100
@@ -160,7 +160,7 @@ func parseUUID(s string) (*big.Int, bool) {
 		return nil, false
 	}
 	payload := new(big.Int)
-	for bit := 0; bit < 128; bit++ {
+	for bit := range 128 {
 		if (bit >= 48 && bit < 52) || bit == 64 || bit == 65 {
 			continue
 		}

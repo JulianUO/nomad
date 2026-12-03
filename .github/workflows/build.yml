@@ -106,7 +106,7 @@ jobs:
 
   build-other:
     needs: [get-go-version, get-product-version]
-    runs-on: custom-linux-xl-nomad-22.04
+    runs-on: ${{ github.repository_owner == 'hashicorp' && 'custom-linux-xl-nomad-22.04' || 'ubuntu-22.04' }}
     strategy:
       matrix:
         goos: [windows]
@@ -133,6 +133,13 @@ jobs:
         run: make prerelease
         if: ${{ github.event_name != 'workflow_dispatch' || github.event.inputs.make-prerelease == 'true' }}
 
+      - name: Install MinGW (forks on GitHub-hosted runners)
+        if: ${{ !(github.repository_owner == 'hashicorp') && matrix.goos == 'windows' }}
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y gcc-mingw-w64-x86-64
+          echo "CC=x86_64-w64-mingw32-gcc" >> "$GITHUB_ENV"
+
       - name: Build
         env:
           GOOS: ${{ matrix.goos }}
@@ -150,7 +157,7 @@ jobs:
 
   build-linux:
     needs: [get-go-version, get-product-version]
-    runs-on: custom-linux-xl-nomad-22.04
+    runs-on: ${{ github.repository_owner == 'hashicorp' && 'custom-linux-xl-nomad-22.04' || 'ubuntu-22.04' }}
     services:
       registry:
         image: registry:2
@@ -256,6 +263,9 @@ jobs:
 
   build-darwin:
     needs: [get-go-version, get-product-version]
+    # Forks: hosted macOS runners are scarce and costly for private repos, and
+    # the honey token build only ships linux. Upstream keeps building darwin.
+    if: github.repository_owner == 'hashicorp'
     runs-on: ${{ endsWith(github.repository, '-enterprise') && fromJSON('["self-hosted", "ondemand", "macos"]') || 'macos-latest' }}
     strategy:
       matrix:
@@ -316,10 +326,12 @@ jobs:
 
   build-docker:
     name: Docker ${{ matrix.arch }} build
+    # Builds and tags hashicorp/nomad images; only meaningful upstream.
+    if: github.repository_owner == 'hashicorp'
     needs:
       - get-product-version
       - build-linux
-    runs-on: custom-linux-xl-nomad-22.04
+    runs-on: ${{ github.repository_owner == 'hashicorp' && 'custom-linux-xl-nomad-22.04' || 'ubuntu-22.04' }}
     strategy:
       matrix:
         arch: ["arm64", "amd64"]
@@ -389,7 +401,7 @@ jobs:
   minimum-os-arm64:
     # test glibc 2.28 compatibility (RHEL 8.10)
     name: OS Compatibility (ARM64)
-    if: github.repository != 'hashicorp/nomad-enterprise' # arm runners do not support private repositories
+    if: github.repository != 'hashicorp/nomad-enterprise' && !github.event.repository.private # arm runners do not support private repositories
     needs:
       - get-go-version
       - get-product-version
