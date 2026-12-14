@@ -461,6 +461,11 @@ func (s *HTTPServer) registerHandlers(enableDebug bool) {
 	s.mux.HandleFunc("/v1/node/pools", s.wrap(s.NodePoolsRequest))
 	s.mux.HandleFunc("/v1/node/pool/", s.wrap(s.NodePoolSpecificRequest))
 
+	s.mux.HandleFunc("/v1/alerts", s.wrap(s.AlertsListRequest))
+	s.mux.HandleFunc("/v1/alert/", s.wrap(s.AlertSpecificRequest))
+	s.mux.HandleFunc("/v1/alerts/webhooks", s.wrap(s.AlertWebhooksRequest))
+	s.mux.HandleFunc("/v1/alerts/webhook/", s.wrap(s.AlertWebhookSpecificRequest))
+
 	s.mux.HandleFunc("/v1/allocations", s.wrap(s.AllocsRequest))
 	s.mux.HandleFunc("/v1/allocation/", s.wrap(s.AllocSpecificRequest))
 

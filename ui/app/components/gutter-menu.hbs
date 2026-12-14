@@ -132,6 +132,15 @@
             Evaluations
           </LinkTo>
         </li>
+        <li>
+          <LinkTo
+            @route="alerts"
+            @activeClass="is-active"
+            data-test-gutter-link="alerts"
+          >
+            Alerts
+          </LinkTo>
+        </li>
         {{#if (can "list policies")}}
           <li
             {{keyboard-shortcut

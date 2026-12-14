@@ -28,6 +28,8 @@ const (
 	TableAllocs                   = "allocs"
 	TableJobSubmission            = "job_submission"
 	TableHostVolumes              = "host_volumes"
+	TableAlerts                   = "alerts"
+	TableAlertWebhooks            = "alert_webhooks"
 	TableCSIVolumes               = "csi_volumes"
 	TableCSIPlugins               = "csi_plugins"
 	TableTaskGroupHostVolumeClaim = "task_volume"
@@ -104,6 +106,8 @@ func init() {
 		bindingRulesTableSchema,
 		hostVolumeTableSchema,
 		taskGroupHostVolumeClaimSchema,
+		alertsTableSchema,
+		alertWebhooksTableSchema,
 	}...)
 }
 
@@ -1691,6 +1695,61 @@ func taskGroupHostVolumeClaimSchema() *memdb.TableSchema {
 				Unique:       true,
 				Indexer: &memdb.StringFieldIndex{
 					Field: "ID",
+				},
+			},
+		},
+	}
+}
+
+// alertsTableSchema returns the MemDB schema for the alert history.
+func alertsTableSchema() *memdb.TableSchema {
+	return &memdb.TableSchema{
+		Name: TableAlerts,
+		Indexes: map[string]*memdb.IndexSchema{
+			indexID: {
+				Name:         indexID,
+				AllowMissing: false,
+				Unique:       true,
+				Indexer: &memdb.StringFieldIndex{
+					Field: "ID",
+				},
+			},
+			// create orders alerts chronologically; use a reverse iterator
+			// for newest first.
+			"create": {
+				Name:         "create",
+				AllowMissing: false,
+				Unique:       true,
+				Indexer: &memdb.CompoundIndex{
+					Indexes: []memdb.Indexer{
+						&memdb.UintFieldIndex{Field: "CreateIndex"},
+						&memdb.StringFieldIndex{Field: "ID"},
+					},
+				},
+			},
+		},
+	}
+}
+
+// alertWebhooksTableSchema returns the MemDB schema for alert webhooks.
+func alertWebhooksTableSchema() *memdb.TableSchema {
+	return &memdb.TableSchema{
+		Name: TableAlertWebhooks,
+		Indexes: map[string]*memdb.IndexSchema{
+			indexID: {
+				Name:         indexID,
+				AllowMissing: false,
+				Unique:       true,
+				Indexer: &memdb.StringFieldIndex{
+					Field: "ID",
+				},
+			},
+			indexName: {
+				Name:         indexName,
+				AllowMissing: false,
+				Unique:       true,
+				Indexer: &memdb.StringFieldIndex{
+					Field: "Name",
 				},
 			},
 		},

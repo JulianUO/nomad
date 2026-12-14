@@ -216,6 +216,11 @@ type Server struct {
 	// that are waiting to be brokered to a sub-scheduler
 	evalBroker *EvalBroker
 
+	// alertManager records alerts for failed allocations, down nodes and dead
+	// jobs, and delivers them to the configured webhooks. Only active on the
+	// leader.
+	alertManager *alertManager
+
 	// batchQueueMgr is responsible for enqueuing job
 	// register evaluations on a queue implementation
 	batchQueueMgr queue.QueueManager
@@ -410,6 +415,9 @@ func NewServer(config *Config, consulCatalog consul.CatalogAPI, consulConfigFunc
 
 	// Create the blocked evals
 	s.blockedEvals = NewBlockedEvals(s.evalBroker, s.logger)
+
+	// Create the alert manager, which must exist before the FSM.
+	s.alertManager = newAlertManager(s)
 
 	// Create the RPC handler
 	s.rpcHandler = newRpcHandler(s)
@@ -1349,6 +1357,7 @@ func (s *Server) setupRpcServer(server *rpc.Server, ctx *RPCContext) {
 	_ = server.Register(NewNamespaceEndpoint(s, ctx))
 	_ = server.Register(NewNodeEndpoint(s, ctx))
 	_ = server.Register(NewNodePoolEndpoint(s, ctx))
+	_ = server.Register(NewAlertsEndpoint(s, ctx))
 	_ = server.Register(NewPeriodicEndpoint(s, ctx))
 	_ = server.Register(NewPlanEndpoint(s, ctx))
 	_ = server.Register(NewRegionEndpoint(s, ctx))
@@ -1393,6 +1402,7 @@ func (s *Server) setupRaft() error {
 		EnableEventBroker:  s.config.EnableEventBroker,
 		EventBufferSize:    s.config.EventBufferSize,
 		JobTrackedVersions: s.config.JobTrackedVersions,
+		ChangeObserver:     s.alertManager.observe,
 	}
 
 	var err error

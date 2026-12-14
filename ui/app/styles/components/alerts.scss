@@ -1,0 +1,120 @@
+/**
+ * Copyright IBM Corp. 2015, 2026
+ * SPDX-License-Identifier: BUSL-1.1
+ */
+
+.alerts-page {
+  .alerts-layout {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 1rem;
+
+    &.has-detail {
+      grid-template-columns: minmax(0, 1fr) minmax(20rem, 28rem);
+    }
+  }
+
+  .alert-type-badge {
+    display: inline-block;
+    padding: 0 0.5em;
+    border-radius: 3px;
+    font-size: 0.85em;
+    background: $grey-blue;
+    color: $white;
+
+    &.is-alloc-failed,
+    &.is-job-dead {
+      background: $red;
+    }
+
+    &.is-node-down {
+      background: $orange;
+    }
+  }
+
+  .alert-text-danger {
+    color: $red;
+  }
+
+  .alert-text-success {
+    color: $green;
+  }
+
+  // The detail panel repeats the message, so the column makes room for it.
+  .has-detail .alert-message {
+    display: none;
+  }
+
+  .alert-detail {
+    align-self: start;
+
+    .alert-detail-id {
+      margin-left: 0.5rem;
+    }
+
+    .alert-detail-message {
+      margin-bottom: 1rem;
+      font-weight: $weight-semibold;
+    }
+
+    .pull-right {
+      float: right;
+    }
+
+    td:first-child {
+      white-space: nowrap;
+      color: $grey;
+    }
+
+    td {
+      word-break: break-word;
+    }
+  }
+
+  .alerts-pagination {
+    display: flex;
+    gap: 0.5rem;
+    justify-content: flex-end;
+    margin-top: 1rem;
+  }
+
+  .webhook-form {
+    margin-bottom: 1.5rem;
+
+    .webhook-form-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 1rem 1.5rem;
+
+      .is-wide {
+        grid-column: 1 / -1;
+      }
+
+      fieldset {
+        border: none;
+        padding: 0;
+        margin: 0;
+      }
+    }
+
+    .checkbox-row {
+      display: flex;
+      align-items: center;
+      gap: 0.5rem;
+    }
+
+    .webhook-form-footer {
+      padding: 0.75rem 1.5rem;
+    }
+  }
+
+  .webhook-url {
+    word-break: break-all;
+  }
+
+  .webhook-test-result {
+    margin-top: 0.25rem;
+    font-size: 0.85em;
+    white-space: normal;
+  }
+}

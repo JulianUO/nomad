@@ -61,6 +61,11 @@ const (
 	RootKeySnapshot                      SnapshotType = 30
 	HostVolumeSnapshot                   SnapshotType = 31
 
+	// Alert snapshot types are used by the alerts feature of this fork, far
+	// from the upstream range to avoid collisions on future merges.
+	AlertSnapshot        SnapshotType = 100
+	AlertWebhookSnapshot SnapshotType = 101
+
 	// TimeTableSnapshot
 	// Deprecated: Nomad no longer supports TimeTable snapshots since 1.9.2
 	TimeTableSnapshot SnapshotType = 5
@@ -111,6 +116,8 @@ var snapshotTypeStrings = map[SnapshotType]string{
 	JobSubmissionSnapshot:                "JobSubmission",
 	RootKeySnapshot:                      "WrappedRootKeys",
 	HostVolumeSnapshot:                   "HostVolumeSnapshot",
+	AlertSnapshot:                        "Alert",
+	AlertWebhookSnapshot:                 "AlertWebhook",
 	NamespaceSnapshot:                    "Namespace",
 }
 
@@ -201,6 +208,9 @@ type FSMConfig struct {
 
 	// JobTrackedVersions is the number of historic job versions that are kept.
 	JobTrackedVersions int
+
+	// ChangeObserver is passed to every state store the FSM creates.
+	ChangeObserver state.ChangeObserver
 }
 
 // NewFSM is used to construct a new FSM with a blank state.
@@ -212,6 +222,7 @@ func NewFSM(config *FSMConfig) (*nomadFSM, error) {
 		EnablePublisher:    config.EnableEventBroker,
 		EventBufferSize:    config.EventBufferSize,
 		JobTrackedVersions: config.JobTrackedVersions,
+		ChangeObserver:     config.ChangeObserver,
 	}
 	state, err := state.NewStateStore(sconfig)
 	if err != nil {
@@ -279,6 +290,12 @@ func (n *nomadFSM) Apply(log *raft.Log) any {
 		return n.applyNodePoolUpsert(msgType, buf[1:], log.Index)
 	case structs.NodePoolDeleteRequestType:
 		return n.applyNodePoolDelete(msgType, buf[1:], log.Index)
+	case structs.AlertUpsertRequestType:
+		return n.applyAlertUpsert(msgType, buf[1:], log.Index)
+	case structs.AlertWebhookUpsertRequestType:
+		return n.applyAlertWebhookUpsert(msgType, buf[1:], log.Index)
+	case structs.AlertWebhookDeleteRequestType:
+		return n.applyAlertWebhookDelete(msgType, buf[1:], log.Index)
 	case structs.JobRegisterRequestType:
 		return n.applyUpsertJob(msgType, buf[1:], log.Index)
 	case structs.JobDeregisterRequestType:
@@ -666,6 +683,45 @@ func (n *nomadFSM) applyNodePoolDelete(msgType structs.MessageType, buf []byte, 
 		return err
 	}
 
+	return nil
+}
+
+func (n *nomadFSM) applyAlertUpsert(msgType structs.MessageType, buf []byte, index uint64) any {
+	defer metrics.MeasureSince([]string{"nomad", "fsm", "apply_alert_upsert"}, time.Now())
+	var req structs.AlertUpsertRequest
+	if err := structs.Decode(buf, &req); err != nil {
+		panic(fmt.Errorf("failed to decode request: %v", err))
+	}
+	if err := n.state.UpsertAlerts(msgType, index, req.Alerts); err != nil {
+		n.logger.Error("UpsertAlerts failed", "error", err)
+		return err
+	}
+	return nil
+}
+
+func (n *nomadFSM) applyAlertWebhookUpsert(msgType structs.MessageType, buf []byte, index uint64) any {
+	defer metrics.MeasureSince([]string{"nomad", "fsm", "apply_alert_webhook_upsert"}, time.Now())
+	var req structs.AlertWebhookUpsertRequest
+	if err := structs.Decode(buf, &req); err != nil {
+		panic(fmt.Errorf("failed to decode request: %v", err))
+	}
+	if err := n.state.UpsertAlertWebhooks(msgType, index, req.Webhooks); err != nil {
+		n.logger.Error("UpsertAlertWebhooks failed", "error", err)
+		return err
+	}
+	return nil
+}
+
+func (n *nomadFSM) applyAlertWebhookDelete(msgType structs.MessageType, buf []byte, index uint64) any {
+	defer metrics.MeasureSince([]string{"nomad", "fsm", "apply_alert_webhook_delete"}, time.Now())
+	var req structs.AlertWebhookDeleteRequest
+	if err := structs.Decode(buf, &req); err != nil {
+		panic(fmt.Errorf("failed to decode request: %v", err))
+	}
+	if err := n.state.DeleteAlertWebhooks(msgType, index, req.WebhookIDs); err != nil {
+		n.logger.Error("DeleteAlertWebhooks failed", "error", err)
+		return err
+	}
 	return nil
 }
 
@@ -1596,6 +1652,7 @@ func (n *nomadFSM) restoreImpl(old io.ReadCloser, filter *FSMFilter) error {
 		EnablePublisher:    n.config.EnableEventBroker,
 		EventBufferSize:    n.config.EventBufferSize,
 		JobTrackedVersions: n.config.JobTrackedVersions,
+		ChangeObserver:     n.config.ChangeObserver,
 	}
 	newState, err := state.NewStateStore(config)
 	if err != nil {
@@ -1987,6 +2044,24 @@ func (n *nomadFSM) restoreImpl(old io.ReadCloser, filter *FSMFilter) error {
 
 			// Perform the restoration.
 			if err := restore.NodePoolRestore(pool); err != nil {
+				return err
+			}
+
+		case AlertSnapshot:
+			alert := new(structs.Alert)
+			if err := dec.Decode(alert); err != nil {
+				return err
+			}
+			if err := restore.AlertRestore(alert); err != nil {
+				return err
+			}
+
+		case AlertWebhookSnapshot:
+			hook := new(structs.AlertWebhook)
+			if err := dec.Decode(hook); err != nil {
+				return err
+			}
+			if err := restore.AlertWebhookRestore(hook); err != nil {
 				return err
 			}
 
@@ -2563,6 +2638,10 @@ func (s *nomadSnapshot) Persist(sink raft.SnapshotSink) error {
 		sink.Cancel()
 		return err
 	}
+	if err := s.persistAlerts(sink, encoder); err != nil {
+		sink.Cancel()
+		return err
+	}
 	if err := s.persistJobs(sink, encoder); err != nil {
 		sink.Cancel()
 		return err
@@ -2740,6 +2819,33 @@ func (s *nomadSnapshot) persistNodePools(sink raft.SnapshotSink,
 
 		sink.Write([]byte{byte(NodePoolSnapshot)})
 		if err := encoder.Encode(pool); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (s *nomadSnapshot) persistAlerts(sink raft.SnapshotSink,
+	encoder *codec.Encoder) error {
+	ws := memdb.NewWatchSet()
+	hooks, err := s.snap.AlertWebhooks(ws)
+	if err != nil {
+		return err
+	}
+	for raw := hooks.Next(); raw != nil; raw = hooks.Next() {
+		sink.Write([]byte{byte(AlertWebhookSnapshot)})
+		if err := encoder.Encode(raw.(*structs.AlertWebhook)); err != nil {
+			return err
+		}
+	}
+
+	alerts, err := s.snap.Alerts(ws, state.SortDefault)
+	if err != nil {
+		return err
+	}
+	for raw := alerts.Next(); raw != nil; raw = alerts.Next() {
+		sink.Write([]byte{byte(AlertSnapshot)})
+		if err := encoder.Encode(raw.(*structs.Alert)); err != nil {
 			return err
 		}
 	}

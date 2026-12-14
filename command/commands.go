@@ -388,6 +388,41 @@ func Commands(metaPtr *Meta, agentUi cli.Ui) map[string]cli.CommandFactory {
 				Meta: meta,
 			}, nil
 		},
+		"alerts": func() (cli.Command, error) {
+			return &AlertsCommand{
+				Meta: meta,
+			}, nil
+		},
+		"alerts status": func() (cli.Command, error) {
+			return &AlertsStatusCommand{
+				Meta: meta,
+			}, nil
+		},
+		"alerts webhook": func() (cli.Command, error) {
+			return &AlertsWebhookCommand{
+				Meta: meta,
+			}, nil
+		},
+		"alerts webhook list": func() (cli.Command, error) {
+			return &AlertsWebhookListCommand{
+				Meta: meta,
+			}, nil
+		},
+		"alerts webhook apply": func() (cli.Command, error) {
+			return &AlertsWebhookApplyCommand{
+				Meta: meta,
+			}, nil
+		},
+		"alerts webhook delete": func() (cli.Command, error) {
+			return &AlertsWebhookDeleteCommand{
+				Meta: meta,
+			}, nil
+		},
+		"alerts webhook test": func() (cli.Command, error) {
+			return &AlertsWebhookTestCommand{
+				Meta: meta,
+			}, nil
+		},
 		"eval list": func() (cli.Command, error) {
 			return &EvalListCommand{
 				Meta: meta,

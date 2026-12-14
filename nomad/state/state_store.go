@@ -89,6 +89,10 @@ type StateStoreConfig struct {
 
 	// JobTrackedVersions is the number of historic job versions that are kept.
 	JobTrackedVersions int
+
+	// ChangeObserver, when set, is called after every committed write
+	// transaction. The alerts manager uses it to spot state transitions.
+	ChangeObserver ChangeObserver
 }
 
 func (c *StateStoreConfig) Validate() error {
@@ -155,6 +159,7 @@ func NewStateStore(config *StateStoreConfig) (*StateStore, error) {
 	} else {
 		s.db = NewChangeTrackerDB(db, nil, noOpProcessChanges)
 	}
+	s.db.observer = config.ChangeObserver
 
 	// Initialize the state store with the default namespace and built-in node
 	// pools.
