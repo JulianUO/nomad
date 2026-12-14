@@ -45,6 +45,24 @@ type Guard struct {
 
 	// dispatch handles an event; replaced in tests.
 	dispatch func(token, allocPrefix string, e event.Event)
+
+	// recorder, when set, stores each event in the Nomad alert history.
+	recorder Recorder
+
+	// notifyFallback sends to the notifiers only when the event could not be
+	// handed to an alert webhook (notify_mode = "fallback").
+	notifyFallback bool
+}
+
+// Recorder stores a honey token event in the Nomad alert history. It reports
+// whether at least one alert webhook will send the event on.
+type Recorder func(ctx context.Context, e event.Event) (routed bool, err error)
+
+// SetRecorder sets where events are recorded besides the notifiers.
+func (g *Guard) SetRecorder(r Recorder) {
+	if g != nil {
+		g.recorder = r
+	}
 }
 
 // NewGuard returns nil when honey tokens are disabled. selfAddr is the
@@ -70,6 +88,8 @@ func NewGuard(cfg *Config, selfAddr string, logger log.Logger) (*Guard, error) {
 		trails:    map[string][]event.Access{},
 		reports:   map[string]int{},
 		afterFunc: func(d time.Duration, f func()) { time.AfterFunc(d, f) },
+
+		notifyFallback: cfg.NotifyMode == NotifyModeFallback,
 
 		aiWarning:     cfg.AIWarning,
 		aiWarningText: cfg.AIWarningText,
@@ -242,6 +262,21 @@ func (g *Guard) handle(_ string, prefix string, e event.Event) {
 			e.ActionErr = err.Error()
 			g.logger.Error("honey token response action failed", "action", action, "error", err)
 		}
+	}
+	routed := false
+	if g.recorder != nil {
+		var err error
+		routed, err = g.recorder(ctx, e)
+		if err != nil {
+			g.logger.Error("could not record honey token event in the alert history", "error", err)
+		}
+	}
+	if g.notifyFallback && routed {
+		// The alert webhooks deliver it; the notifiers are only a fallback.
+		return
+	}
+	if g.notifyFallback && len(g.notifiers) > 0 {
+		g.logger.Warn("no alert webhook took the honey token event, using the honeytoken notifiers")
 	}
 	if err := notify.All(ctx, g.notifiers, e); err != nil {
 		g.logger.Error("honey token notification failed", "error", err)

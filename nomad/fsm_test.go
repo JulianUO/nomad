@@ -3871,3 +3871,52 @@ func TestFSM_ApplyJob_IdempotencyToken(t *testing.T) {
 	must.NoError(t, err)
 	must.Eq(t, 1, store.IterCount(iter))
 }
+
+func TestFSM_SnapshotRestore_Alerts(t *testing.T) {
+	ci.Parallel(t)
+
+	fsm := testFSM(t)
+	st := fsm.State()
+	hook := &structs.AlertWebhook{ID: uuid.Generate(), Name: "pager", URL: "https://example.com", Enabled: true}
+	alert := &structs.Alert{ID: uuid.Generate(), Type: structs.AlertTypeNodeDown, Message: "down",
+		Deliveries: []*structs.AlertDelivery{{WebhookID: hook.ID, Success: true}}}
+	must.NoError(t, st.UpsertAlertWebhooks(structs.MsgTypeTestSetup, 1000, []*structs.AlertWebhook{hook}))
+	must.NoError(t, st.UpsertAlerts(structs.MsgTypeTestSetup, 1001, []*structs.Alert{alert}))
+
+	st2 := testSnapshotRestore(t, fsm).State()
+	gotHook, err := st2.AlertWebhookByID(nil, hook.ID)
+	must.NoError(t, err)
+	must.Eq(t, hook, gotHook)
+	gotAlert, err := st2.AlertByID(nil, alert.ID)
+	must.NoError(t, err)
+	must.Eq(t, alert, gotAlert)
+}
+
+func TestFSM_ApplyAlerts(t *testing.T) {
+	ci.Parallel(t)
+
+	fsm := testFSM(t)
+	hook := &structs.AlertWebhook{ID: uuid.Generate(), Name: "pager", URL: "https://example.com"}
+	buf, err := structs.Encode(structs.AlertWebhookUpsertRequestType|structs.IgnoreUnknownTypeFlag,
+		&structs.AlertWebhookUpsertRequest{Webhooks: []*structs.AlertWebhook{hook}})
+	must.NoError(t, err)
+	must.Nil(t, fsm.Apply(makeLog(buf)))
+
+	alert := &structs.Alert{ID: uuid.Generate(), Type: structs.AlertTypeJobDead}
+	buf, err = structs.Encode(structs.AlertUpsertRequestType|structs.IgnoreUnknownTypeFlag,
+		&structs.AlertUpsertRequest{Alerts: []*structs.Alert{alert}})
+	must.NoError(t, err)
+	must.Nil(t, fsm.Apply(makeLog(buf)))
+
+	got, err := fsm.State().AlertByID(nil, alert.ID)
+	must.NoError(t, err)
+	must.NotNil(t, got)
+
+	buf, err = structs.Encode(structs.AlertWebhookDeleteRequestType|structs.IgnoreUnknownTypeFlag,
+		&structs.AlertWebhookDeleteRequest{WebhookIDs: []string{hook.ID}})
+	must.NoError(t, err)
+	must.Nil(t, fsm.Apply(makeLog(buf)))
+	gotHook, err := fsm.State().AlertWebhookByID(nil, hook.ID)
+	must.NoError(t, err)
+	must.Nil(t, gotHook)
+}

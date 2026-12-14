@@ -1,0 +1,223 @@
+{{!
+  Copyright IBM Corp. 2015, 2026
+  SPDX-License-Identifier: BUSL-1.1
+~}}
+
+{{page-title "Alerts"}}
+<section class="section alerts-page">
+  <div class="toolbar">
+    <div class="toolbar-item">
+      <SearchBox
+        data-test-alerts-search
+        @searchTerm={{mut this.searchTerm}}
+        @onChange={{this.onSearch}}
+        @placeholder="Search alerts..."
+      />
+    </div>
+    <div class="toolbar-item is-right-aligned">
+      <div class="button-bar">
+        <SingleSelectDropdown
+          data-test-alerts-type-facet
+          @label="Type"
+          @options={{this.optionsType}}
+          @selection={{this.type}}
+          @onSelect={{this.setType}}
+        />
+        <Hds::Button
+          @text="Refresh"
+          @color="secondary"
+          @icon="reload"
+          data-test-alerts-refresh
+          {{on "click" this.refresh}}
+        />
+      </div>
+    </div>
+  </div>
+
+  {{#if @model.error}}
+    <Hds::Alert @type="inline" @color="critical" data-test-alerts-error as |A|>
+      <A.Title>Could not load alerts</A.Title>
+      <A.Description>{{@model.error}}</A.Description>
+    </Hds::Alert>
+  {{/if}}
+
+  <div class="alerts-layout {{if this.selectedAlert 'has-detail'}}">
+    <div class="table-container">
+      {{#if @model.alerts.length}}
+        <ListTable data-test-alerts-table @source={{@model.alerts}} as |t|>
+          <t.head>
+            <th>Alert ID</th>
+            <th>Time</th>
+            <th>Type</th>
+            <th>Resource</th>
+            <th class="alert-message">Message</th>
+            <th>Delivered</th>
+          </t.head>
+          <t.body as |row|>
+            <tr
+              data-test-alert-row={{row.model.shortId}}
+              style="cursor: pointer;"
+              class={{if (eq this.currentAlert row.model.ID) "is-active"}}
+              tabindex="0"
+              {{on "click" (fn this.selectAlert row.model)}}
+            >
+              <td data-test-alert-id>{{row.model.shortId}}</td>
+              <td data-test-alert-time class="is-one-line">
+                {{format-month-ts row.model.createTime}}
+              </td>
+              <td data-test-alert-type class="is-one-line">
+                <span
+                  class="alert-type-badge is-{{row.model.Type}}"
+                >{{row.model.typeLabel}}</span>
+              </td>
+              <td data-test-alert-resource class="is-one-line">
+                {{#if row.model.jobRef}}
+                  <LinkTo @route="jobs.job" @model={{row.model.jobRef}}>
+                    {{row.model.JobID}}
+                  </LinkTo>
+                  {{#if row.model.AllocID}}
+                    /
+                    <LinkTo
+                      @route="allocations.allocation"
+                      @model={{row.model.AllocID}}
+                    >
+                      {{row.model.AllocName}}
+                    </LinkTo>
+                  {{/if}}
+                {{else if row.model.NodeID}}
+                  <LinkTo @route="clients.client" @model={{row.model.NodeID}}>
+                    {{row.model.NodeName}}
+                  </LinkTo>
+                {{/if}}
+              </td>
+              <td
+                data-test-alert-message
+                class="alert-message"
+              >{{row.model.Message}}</td>
+              <td
+                data-test-alert-delivered
+                class="is-one-line
+                  {{if row.model.deliveryFailed 'alert-text-danger'}}"
+              >
+                {{row.model.deliverySummary}}
+              </td>
+            </tr>
+          </t.body>
+        </ListTable>
+        <div class="alerts-pagination">
+          <Hds::Button
+            @text="Previous"
+            @color="secondary"
+            @size="small"
+            disabled={{eq this.previousTokens.length 0}}
+            data-test-alerts-previous
+            {{on "click" this.previousPage}}
+          />
+          <Hds::Button
+            @text="Next"
+            @color="secondary"
+            @size="small"
+            disabled={{if @model.nextToken false true}}
+            data-test-alerts-next
+            {{on "click" this.nextPage}}
+          />
+        </div>
+      {{else if (not @model.error)}}
+        <div class="empty-message" data-test-alerts-empty>
+          <h3 class="empty-message-headline">No alerts</h3>
+          <p class="empty-message-body">
+            Nomad records an alert when an allocation fails, a node goes down or
+            a job dies without being stopped. Configure where they are sent on
+            the
+            <LinkTo @route="alerts.webhooks">Webhooks</LinkTo>
+            tab.
+          </p>
+        </div>
+      {{/if}}
+    </div>
+
+    {{#if this.selectedAlert}}
+      <aside class="boxed-section alert-detail" data-test-alert-detail>
+        <div class="boxed-section-head">
+          {{this.selectedAlert.typeLabel}}
+          <span
+            class="is-faded alert-detail-id"
+          >{{this.selectedAlert.shortId}}</span>
+          <button
+            type="button"
+            class="button is-borderless is-compact pull-right"
+            aria-label="Close"
+            data-test-alert-detail-close
+            {{on "click" this.closeAlert}}
+          >
+            <Hds::Icon @name="x" />
+          </button>
+        </div>
+        <div class="boxed-section-body">
+          <p class="alert-detail-message">{{this.selectedAlert.Message}}</p>
+          <table class="table is-compact is-striped">
+            <tbody>
+              <tr><td>ID</td><td><code
+                  >{{this.selectedAlert.ID}}</code></td></tr>
+              <tr><td>Time</td><td>{{format-month-ts
+                    this.selectedAlert.createTime
+                  }}</td></tr>
+              <tr><td>Severity</td><td>{{this.selectedAlert.Severity}}</td></tr>
+              <tr><td>Region</td><td>{{this.selectedAlert.Region}}</td></tr>
+              {{#if this.selectedAlert.Namespace}}
+                <tr><td>Namespace</td><td
+                  >{{this.selectedAlert.Namespace}}</td></tr>
+              {{/if}}
+              {{#if this.selectedAlert.JobType}}
+                <tr><td>Job type</td><td
+                  >{{this.selectedAlert.JobType}}</td></tr>
+              {{/if}}
+              {{#if this.selectedAlert.TaskGroup}}
+                <tr><td>Task group</td><td
+                  >{{this.selectedAlert.TaskGroup}}</td></tr>
+              {{/if}}
+              {{#if this.selectedAlert.NodeName}}
+                <tr><td>Node</td><td>{{this.selectedAlert.NodeName}}</td></tr>
+              {{/if}}
+              {{#each this.selectedAlert.details as |d|}}
+                <tr><td>{{d.key}}</td><td>{{d.value}}</td></tr>
+              {{/each}}
+            </tbody>
+          </table>
+          <h4 class="title is-6">Webhook deliveries</h4>
+          {{#if this.selectedAlert.deliveries.length}}
+            <table class="table is-compact" data-test-alert-deliveries>
+              <thead>
+                <tr><th>Webhook</th><th>Result</th><th>Attempts</th></tr>
+              </thead>
+              <tbody>
+                {{#each this.selectedAlert.deliveries as |d|}}
+                  <tr>
+                    <td>{{d.WebhookName}}</td>
+                    <td
+                      class={{if
+                        d.Success
+                        "alert-text-success"
+                        "alert-text-danger"
+                      }}
+                    >
+                      {{#if d.Success}}
+                        Sent ({{d.StatusCode}})
+                      {{else}}
+                        Failed{{#if d.StatusCode}} ({{d.StatusCode}}){{/if}}:
+                        {{d.Error}}
+                      {{/if}}
+                    </td>
+                    <td>{{d.Attempts}}</td>
+                  </tr>
+                {{/each}}
+              </tbody>
+            </table>
+          {{else}}
+            <p class="is-faded">No webhook matched this alert.</p>
+          {{/if}}
+        </div>
+      </aside>
+    {{/if}}
+  </div>
+</section>

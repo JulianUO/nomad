@@ -1,0 +1,40 @@
+{{!
+  Copyright IBM Corp. 2015, 2026
+  SPDX-License-Identifier: BUSL-1.1
+~}}
+
+<Breadcrumb @crumb={{hash label="Alerts" args=(array "alerts.index")}} />
+<PageLayout>
+  <div class="tabs is-subnav">
+    <ul>
+      <li>
+        <LinkTo
+          @route="alerts.index"
+          @activeClass="is-active"
+          data-test-alerts-tab="history"
+        >
+          History
+        </LinkTo>
+      </li>
+      <li>
+        <LinkTo
+          @route="alerts.honeypot"
+          @activeClass="is-active"
+          data-test-alerts-tab="honeypot"
+        >
+          Honeypot
+        </LinkTo>
+      </li>
+      <li>
+        <LinkTo
+          @route="alerts.webhooks"
+          @activeClass="is-active"
+          data-test-alerts-tab="webhooks"
+        >
+          Webhooks
+        </LinkTo>
+      </li>
+    </ul>
+  </div>
+  {{outlet}}
+</PageLayout>

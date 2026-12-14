@@ -471,6 +471,9 @@ func (s *Server) establishLeadership(stopCh chan struct{}) error {
 	// Periodically publish job status metrics
 	go s.publishJobStatusMetrics(stopCh)
 
+	// Record alerts and deliver them to the configured webhooks
+	go s.alertManager.run(stopCh)
+
 	// Populate the variable lock TTL timers, so we can start tracking renewals
 	// and expirations.
 	if err := s.restoreLockTTLTimers(); err != nil {
@@ -1456,6 +1459,9 @@ func (s *Server) revokeLeadership() error {
 
 	// Disable the periodic dispatcher, since it is only useful as a leader
 	s.periodicDispatcher.SetEnabled(false)
+
+	// Stop collecting alerts; the new leader takes over.
+	s.alertManager.setEnabled(false)
 
 	// Disable the deployment watcher as it is only useful as a leader.
 	s.deploymentWatcher.SetEnabled(false, nil)

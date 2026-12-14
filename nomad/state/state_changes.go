@@ -33,7 +33,16 @@ type changeTrackerDB struct {
 	memdb          *memdb.MemDB
 	publisher      *stream.EventBroker
 	processChanges changeProcessor
+
+	// observer, when set, is called with the changes of every committed
+	// write transaction, after the commit.
+	observer ChangeObserver
 }
+
+// ChangeObserver receives the changes of committed write transactions. It is
+// called synchronously from the FSM apply path and must not block or write
+// to the state store.
+type ChangeObserver func(Changes)
 
 func NewChangeTrackerDB(db *memdb.MemDB, publisher *stream.EventBroker, changesFn changeProcessor) *changeTrackerDB {
 	return &changeTrackerDB{
@@ -71,6 +80,7 @@ func (c *changeTrackerDB) WriteTxn(idx uint64) *txn {
 		Txn:     c.memdb.Txn(true),
 		Index:   idx,
 		publish: c.publish,
+		observe: c.observer,
 		msgType: structs.IgnoreUnknownTypeFlag, // The zero value of structs.MessageType is noderegistration.
 	}
 	t.Txn.TrackChanges()
@@ -83,6 +93,7 @@ func (c *changeTrackerDB) WriteTxnMsgT(msgType structs.MessageType, idx uint64) 
 		Txn:     c.memdb.Txn(true),
 		Index:   idx,
 		publish: c.publish,
+		observe: c.observer,
 	}
 	t.Txn.TrackChanges()
 	return t
@@ -130,6 +141,7 @@ type txn struct {
 	// of a change event.
 	Index   uint64
 	publish func(changes Changes) (*structs.Events, error)
+	observe ChangeObserver
 }
 
 // Commit first pushes changes to EventBroker, then calls Commit on the
@@ -142,8 +154,9 @@ func (tx *txn) Commit() error {
 	// publish may be nil if this is a read-only or WriteTxnRestore transaction.
 	// In those cases changes should also be empty, and there will be nothing
 	// to publish.
+	var changes Changes
 	if tx.publish != nil {
-		changes := Changes{
+		changes = Changes{
 			Index:   tx.Index,
 			Changes: tx.Txn.Changes(),
 			MsgType: tx.MsgType(),
@@ -155,6 +168,10 @@ func (tx *txn) Commit() error {
 	}
 
 	tx.Txn.Commit()
+
+	if tx.observe != nil && len(changes.Changes) > 0 {
+		tx.observe(changes)
+	}
 	return nil
 }
 

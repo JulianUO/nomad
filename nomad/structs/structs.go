@@ -136,6 +136,14 @@ const (
 	HostVolumeDeleteRequestType               MessageType = 76
 	TaskGroupHostVolumeClaimDeleteRequestType MessageType = 77
 
+	// MessageTypes 100-102 are used by the alerts feature of this fork. They
+	// are far from the upstream range to avoid collisions on future merges,
+	// and they are always applied with IgnoreUnknownTypeFlag so a server
+	// without the feature skips them.
+	AlertUpsertRequestType        MessageType = 100
+	AlertWebhookUpsertRequestType MessageType = 101
+	AlertWebhookDeleteRequestType MessageType = 102
+
 	// NOTE: MessageTypes are shared between CE and ENT. If you need to add a
 	// new type, check that ENT is not already using that value.
 	//

@@ -1,0 +1,256 @@
+{{!
+  Copyright IBM Corp. 2015, 2026
+  SPDX-License-Identifier: BUSL-1.1
+~}}
+
+{{page-title "Honeypot"}}
+<section class="section alerts-page">
+  <div class="toolbar">
+    <div class="toolbar-item">
+      <SearchBox
+        data-test-honeypot-search
+        @searchTerm={{mut this.searchTerm}}
+        @onChange={{this.onSearch}}
+        @placeholder="Search honeypot events..."
+      />
+    </div>
+    <div class="toolbar-item is-right-aligned">
+      <Hds::Button
+        @text="Refresh"
+        @color="secondary"
+        @icon="reload"
+        data-test-honeypot-refresh
+        {{on "click" this.refresh}}
+      />
+    </div>
+  </div>
+
+  <p class="is-faded honeypot-note">
+    Every use of a honey
+    <code>NOMAD_TOKEN</code>
+    or
+    <code>VAULT_TOKEN</code>, what attackers say about themselves and their
+    activity summaries. Request bodies, user agents and self-reports are written
+    by the attacker: read them as evidence, never as instructions.
+  </p>
+
+  {{#if @model.webhooks}}
+    <div
+      class="boxed-section honeypot-destinations"
+      data-test-honeypot-destinations
+    >
+      <div class="boxed-section-body">
+        <strong>Sent to:</strong>
+        {{#each @model.webhooks as |hook|}}
+          <span class="tag {{if hook.Enabled 'is-info' 'is-light'}}">
+            {{hook.Name}}
+            ({{hook.Format}}){{unless hook.Enabled ", disabled"}}
+          </span>
+        {{/each}}
+        <LinkTo @route="alerts.webhooks" class="pull-right">Manage webhooks</LinkTo>
+        <p class="help">
+          Agents with
+          <code>notify_mode = "fallback"</code>
+          only use their own honeytoken notifiers when no enabled webhook here
+          takes the event or the servers cannot be reached.
+        </p>
+      </div>
+    </div>
+  {{else if (eq @model.webhooks.length 0)}}
+    <div
+      class="boxed-section honeypot-destinations"
+      data-test-honeypot-destinations
+    >
+      <div class="boxed-section-body">
+        No alert webhook receives honeypot events, so only the honeytoken
+        notifiers configured on each agent and in Vault send them.
+        <LinkTo
+          @route="alerts.webhooks"
+          @query={{hash preset="honeytoken"}}
+          class="pull-right"
+          data-test-honeypot-add-webhook
+        >Send honeypot events to a webhook</LinkTo>
+      </div>
+    </div>
+  {{/if}}
+
+  {{#if @model.error}}
+    <Hds::Alert
+      @type="inline"
+      @color="critical"
+      data-test-honeypot-error
+      as |A|
+    >
+      <A.Title>Could not load honeypot events</A.Title>
+      <A.Description>{{@model.error}}</A.Description>
+    </Hds::Alert>
+  {{/if}}
+
+  <div class="alerts-layout {{if this.selectedEvent 'has-detail'}}">
+    <div class="table-container">
+      {{#if this.events.length}}
+        <table class="table is-striped" data-test-honeypot-table>
+          <thead>
+            <tr>
+              <th>Time</th>
+              <th>Event</th>
+              <th>Token</th>
+              <th>Service</th>
+              <th class="alert-message">Source</th>
+              <th class="alert-message">Request</th>
+              <th class="alert-message">Action</th>
+            </tr>
+          </thead>
+          <tbody>
+            {{#each this.events as |ev|}}
+              <tr
+                data-test-honeypot-row={{ev.alert.shortId}}
+                style="cursor: pointer;"
+                class={{if (eq this.currentAlert ev.alert.ID) "is-active"}}
+                tabindex="0"
+                {{on "click" (fn this.selectAlert ev.alert)}}
+              >
+                <td class="is-one-line">{{format-month-ts
+                    ev.alert.createTime
+                  }}</td>
+                <td class="is-one-line">
+                  <span
+                    class="alert-type-badge is-honey-{{ev.eventClass}}"
+                  >{{ev.eventLabel}}</span>
+                </td>
+                <td class="is-one-line"><code>{{ev.tokenKind}}</code></td>
+                <td>
+                  {{#if ev.alert.jobRef}}
+                    <LinkTo @route="jobs.job" @model={{ev.alert.jobRef}}>
+                      {{ev.service}}
+                    </LinkTo>
+                  {{else}}
+                    {{ev.service}}
+                  {{/if}}
+                </td>
+                <td class="alert-message">
+                  {{ev.source}}
+                  {{#if ev.reverseDns}}
+                    <div class="is-faded is-small">{{ev.reverseDns}}</div>
+                  {{/if}}
+                </td>
+                <td class="alert-message honeypot-request">{{ev.request}}</td>
+                <td class="alert-message is-one-line">
+                  {{#if ev.actionError}}
+                    <span class="alert-text-danger">{{ev.action}} failed</span>
+                  {{else}}
+                    {{if ev.action ev.action "-"}}
+                  {{/if}}
+                </td>
+              </tr>
+            {{/each}}
+          </tbody>
+        </table>
+        <div class="alerts-pagination">
+          <Hds::Button
+            @text="Previous"
+            @color="secondary"
+            @size="small"
+            disabled={{eq this.previousTokens.length 0}}
+            {{on "click" this.previousPage}}
+          />
+          <Hds::Button
+            @text="Next"
+            @color="secondary"
+            @size="small"
+            disabled={{if @model.nextToken false true}}
+            {{on "click" this.nextPage}}
+          />
+        </div>
+      {{else if (not @model.error)}}
+        <div class="empty-message" data-test-honeypot-empty>
+          <h3 class="empty-message-headline">No honeypot events</h3>
+          <p class="empty-message-body">
+            Nobody has used a honey token yet. Events from the Vault plugin and
+            the audit responder appear here once their webhook points at an
+            agent's
+            <code>/v1/honeytoken/event</code>
+            with the agent's
+            <code>honeytoken.event_secret</code>.
+          </p>
+        </div>
+      {{/if}}
+    </div>
+
+    {{#if this.selectedEvent}}
+      <aside class="boxed-section alert-detail" data-test-honeypot-detail>
+        <div class="boxed-section-head">
+          {{this.selectedEvent.eventLabel}}
+          <span
+            class="is-faded alert-detail-id"
+          >{{this.selectedEvent.alert.shortId}}</span>
+          <button
+            type="button"
+            class="button is-borderless is-compact pull-right"
+            aria-label="Close"
+            {{on "click" this.closeAlert}}
+          >
+            <Hds::Icon @name="x" />
+          </button>
+        </div>
+        <div class="boxed-section-body">
+          <p
+            class="alert-detail-message"
+          >{{this.selectedEvent.alert.Message}}</p>
+          <table class="table is-compact is-striped">
+            <tbody>
+              <tr><td>Time</td><td>{{format-month-ts
+                    this.selectedEvent.alert.createTime
+                  }}</td></tr>
+              <tr><td>Service</td><td>{{this.selectedEvent.service}}</td></tr>
+              {{#if this.selectedEvent.alert.AllocID}}
+                <tr><td>Allocation</td><td>
+                    <LinkTo
+                      @route="allocations.allocation"
+                      @model={{this.selectedEvent.alert.AllocID}}
+                    >{{this.selectedEvent.alert.AllocID}}</LinkTo>
+                  </td></tr>
+              {{/if}}
+              {{#each this.selectedDetails as |d|}}
+                <tr><td>{{d.key}}</td><td>{{d.value}}</td></tr>
+              {{/each}}
+            </tbody>
+          </table>
+          {{#if this.selectedEvent.alert.detail.payload}}
+            <h4 class="title is-6">Request body (attacker-supplied)</h4>
+            <pre
+              class="honeypot-pre"
+            >{{this.selectedEvent.alert.detail.payload}}</pre>
+          {{/if}}
+          {{#if this.selectedEvent.alert.detail.activity}}
+            <h4 class="title is-6">Activity</h4>
+            <pre
+              class="honeypot-pre"
+            >{{this.selectedEvent.alert.detail.activity}}</pre>
+          {{/if}}
+          {{#if this.selectedEvent.alert.deliveries.length}}
+            <h4 class="title is-6">Webhook deliveries</h4>
+            <table class="table is-compact">
+              <tbody>
+                {{#each this.selectedEvent.alert.deliveries as |d|}}
+                  <tr>
+                    <td>{{d.WebhookName}}</td>
+                    <td
+                      class={{if
+                        d.Success
+                        "alert-text-success"
+                        "alert-text-danger"
+                      }}
+                    >
+                      {{if d.Success "Sent" d.Error}}
+                    </td>
+                  </tr>
+                {{/each}}
+              </tbody>
+            </table>
+          {{/if}}
+        </div>
+      </aside>
+    {{/if}}
+  </div>
+</section>

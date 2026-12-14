@@ -22,6 +22,12 @@ const KeyEnv = "NOMAD_HONEYTOKEN_KEY"
 const MetaOptOut = "honeytoken"
 
 // Config is the agent `honeytoken {}` block.
+// Notify modes.
+const (
+	NotifyModeAlways   = "always"
+	NotifyModeFallback = "fallback"
+)
+
 type Config struct {
 	Enabled    *bool  `hcl:"enabled"`
 	ClusterKey string `hcl:"cluster_key" json:"-"`
@@ -41,6 +47,20 @@ type Config struct {
 	XMattersPassword string `hcl:"xmatters_password" json:"-"`
 	WebhookURL       string `hcl:"webhook_url"`
 	WebhookSecret    string `hcl:"webhook_secret" json:"-"`
+
+	// EventSecret enables POST /v1/honeytoken/event on this agent, which
+	// records honey token events from other detectors (the Vault plugin and
+	// the audit responder) in the Nomad alert history. They send them with
+	// their webhook notifier: webhook_url pointing at this endpoint and
+	// webhook_secret set to this value, which signs the body.
+	EventSecret string `hcl:"event_secret" json:"-"`
+
+	// NotifyMode chooses when the notifiers above are used. "always"
+	// (default) sends every event to them. "fallback" lets the Nomad alert
+	// webhooks (UI Alerts > Webhooks, type Honeypot) deliver it, and uses
+	// the notifiers only when the event could not be recorded or no enabled
+	// webhook takes the honeytoken type.
+	NotifyMode string `hcl:"notify_mode"`
 
 	// AIWarning places a defensive notice to AI agents in responses to a
 	// honey NOMAD_TOKEN: off, header, body or both (default).
@@ -110,6 +130,8 @@ func (c *Config) Merge(b *Config) *Config {
 	str(&r.XMattersPassword, b.XMattersPassword)
 	str(&r.WebhookURL, b.WebhookURL)
 	str(&r.WebhookSecret, b.WebhookSecret)
+	str(&r.EventSecret, b.EventSecret)
+	str(&r.NotifyMode, b.NotifyMode)
 	str(&r.AIWarning, b.AIWarning)
 	str(&r.AIWarningText, b.AIWarningText)
 	str(&r.ActivitySummaryHCL, b.ActivitySummaryHCL)
@@ -137,6 +159,16 @@ func (c *Config) Finalize() error {
 	}
 	if len(c.ClusterKey) < 16 {
 		return fmt.Errorf("honeytoken: cluster_key (or %s) must be at least 16 bytes", KeyEnv)
+	}
+	if c.EventSecret != "" && len(c.EventSecret) < 16 {
+		return fmt.Errorf("honeytoken: event_secret must be at least 16 bytes")
+	}
+	switch c.NotifyMode {
+	case "":
+		c.NotifyMode = NotifyModeAlways
+	case NotifyModeAlways, NotifyModeFallback:
+	default:
+		return fmt.Errorf("honeytoken: notify_mode must be %q or %q, got %q", NotifyModeAlways, NotifyModeFallback, c.NotifyMode)
 	}
 	if c.VaultMount == "" {
 		c.VaultMount = "nomad-prd-token"

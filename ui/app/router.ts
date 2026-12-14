@@ -96,6 +96,10 @@ Router.map(function () {
 
   // if we don't include function() the outlet won't render
   this.route('evaluations', function () {});
+  this.route('alerts', function () {
+    this.route('honeypot');
+    this.route('webhooks');
+  });
 
   this.route('not-found', { path: '/*' });
   this.route('variables', function () {

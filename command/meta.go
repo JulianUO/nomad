@@ -577,6 +577,10 @@ var CommandUIRoutes = map[string]UIRoute{
 		Path:        "/jobs/:dispatchID@:namespace",
 		Description: "View this job",
 	},
+	"alerts": {
+		Path:        "/alerts",
+		Description: "View alerts",
+	},
 	"eval list": {
 		Path:        "/evaluations",
 		Description: "View evaluations",
