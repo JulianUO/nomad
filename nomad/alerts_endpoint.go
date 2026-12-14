@@ -22,7 +22,8 @@ import (
 //
 // Reading alerts needs read-job on the alert's namespace for job and
 // allocation alerts, and node:read for node alerts. Webhooks need
-// operator:read to list and operator:write to change.
+// a management token, to read and to change: their URLs and headers
+// carry credentials, and they decide where honey token alarms go.
 type Alerts struct {
 	srv *Server
 	ctx *RPCContext
@@ -189,7 +190,7 @@ func (a *Alerts) ListWebhooks(args *structs.AlertWebhookListRequest, reply *stru
 
 	if aclObj, err := a.srv.ResolveACL(args); err != nil {
 		return err
-	} else if !aclObj.AllowOperatorRead() {
+	} else if !aclObj.IsManagement() {
 		return structs.ErrPermissionDenied
 	}
 
@@ -231,7 +232,7 @@ func (a *Alerts) GetWebhook(args *structs.AlertWebhookSpecificRequest, reply *st
 
 	if aclObj, err := a.srv.ResolveACL(args); err != nil {
 		return err
-	} else if !aclObj.AllowOperatorRead() {
+	} else if !aclObj.IsManagement() {
 		return structs.ErrPermissionDenied
 	}
 
@@ -282,7 +283,7 @@ func (a *Alerts) UpsertWebhooks(args *structs.AlertWebhookUpsertRequest, reply *
 
 	if aclObj, err := a.srv.ResolveACL(args); err != nil {
 		return err
-	} else if !aclObj.AllowOperatorWrite() {
+	} else if !aclObj.IsManagement() {
 		return structs.ErrPermissionDenied
 	}
 
@@ -361,7 +362,7 @@ func (a *Alerts) DeleteWebhooks(args *structs.AlertWebhookDeleteRequest, reply *
 
 	if aclObj, err := a.srv.ResolveACL(args); err != nil {
 		return err
-	} else if !aclObj.AllowOperatorWrite() {
+	} else if !aclObj.IsManagement() {
 		return structs.ErrPermissionDenied
 	}
 	if len(args.WebhookIDs) == 0 {
@@ -407,7 +408,7 @@ func (a *Alerts) TestWebhook(args *structs.AlertWebhookTestRequest, reply *struc
 
 	if aclObj, err := a.srv.ResolveACL(args); err != nil {
 		return err
-	} else if !aclObj.AllowOperatorWrite() {
+	} else if !aclObj.IsManagement() {
 		return structs.ErrPermissionDenied
 	}
 
@@ -449,7 +450,7 @@ const maxReportedDetail = 4096
 
 // Record stores an alert reported by an agent, today honey token events, and
 // sends it to the webhooks that ask for its type. Nodes may call it with
-// their node secret; otherwise operator:write is needed.
+// their node secret; otherwise a management token is needed.
 func (a *Alerts) Record(args *structs.AlertRecordRequest, reply *structs.AlertRecordResponse) error {
 	authErr := a.srv.Authenticate(a.ctx, args)
 	if done, err := a.srv.forward("Alerts.Record", args, args, reply); done {
@@ -466,7 +467,7 @@ func (a *Alerts) Record(args *structs.AlertRecordRequest, reply *structs.AlertRe
 		if err != nil {
 			return err
 		}
-		if !aclObj.AllowOperatorWrite() {
+		if !aclObj.IsManagement() {
 			return structs.ErrPermissionDenied
 		}
 	}

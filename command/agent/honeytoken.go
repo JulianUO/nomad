@@ -54,7 +54,7 @@ func newHoneyGuard(agent *Agent, config *Config) (*honeytoken.Guard, error) {
 
 // recordHoneyEvent stores a honey token event in the alert history. A client
 // agent reports as its node; a server-only agent uses action_nomad_token,
-// which then needs operator:write. It returns how many alert webhooks will
+// which then must be a management token. It returns how many alert webhooks will
 // send the event.
 func recordHoneyEvent(agent RPCer, cfg *honeytoken.Config, e event.Event) (int, error) {
 	args := &structs.AlertRecordRequest{

@@ -25,15 +25,17 @@
           Honeypot
         </LinkTo>
       </li>
-      <li>
-        <LinkTo
-          @route="alerts.webhooks"
-          @activeClass="is-active"
-          data-test-alerts-tab="webhooks"
-        >
-          Webhooks
-        </LinkTo>
-      </li>
+      {{#if (can "list alert-webhook")}}
+        <li>
+          <LinkTo
+            @route="alerts.webhooks"
+            @activeClass="is-active"
+            data-test-alerts-tab="webhooks"
+          >
+            Webhooks
+          </LinkTo>
+        </li>
+      {{/if}}
     </ul>
   </div>
   {{outlet}}

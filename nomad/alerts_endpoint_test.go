@@ -31,6 +31,8 @@ func TestAlertsEndpoint_Webhooks(t *testing.T) {
 
 	readToken := mock.CreatePolicyAndToken(t, s.fsm.State(), 1001, "op-read",
 		`operator { policy = "read" }`)
+	writeToken := mock.CreatePolicyAndToken(t, s.fsm.State(), 1002, "op-write",
+		`operator { policy = "write" }`)
 
 	upsert := &structs.AlertWebhookUpsertRequest{
 		Webhooks: []*structs.AlertWebhook{{
@@ -40,11 +42,13 @@ func TestAlertsEndpoint_Webhooks(t *testing.T) {
 		WriteRequest: structs.WriteRequest{Region: "global"},
 	}
 
-	// operator:read cannot write.
-	upsert.AuthToken = readToken.SecretID
+	// Only management tokens may change webhooks, not even operator:write.
 	var upResp structs.AlertWebhookUpsertResponse
-	err := msgpackrpc.CallWithCodec(codec, "Alerts.UpsertWebhooks", upsert, &upResp)
-	must.EqError(t, err, structs.ErrPermissionDenied.Error())
+	for _, tok := range []string{readToken.SecretID, writeToken.SecretID} {
+		upsert.AuthToken = tok
+		err := msgpackrpc.CallWithCodec(codec, "Alerts.UpsertWebhooks", upsert, &upResp)
+		must.EqError(t, err, structs.ErrPermissionDenied.Error())
+	}
 
 	upsert.AuthToken = root.SecretID
 	must.NoError(t, msgpackrpc.CallWithCodec(codec, "Alerts.UpsertWebhooks", upsert, &upResp))
@@ -60,9 +64,11 @@ func TestAlertsEndpoint_Webhooks(t *testing.T) {
 	}
 	must.ErrorContains(t, msgpackrpc.CallWithCodec(codec, "Alerts.UpsertWebhooks", bad, &upResp), "scheme")
 
-	// List is redacted and allowed with operator:read.
-	list := &structs.AlertWebhookListRequest{QueryOptions: structs.QueryOptions{Region: "global", AuthToken: readToken.SecretID}}
+	// Listing needs a management token too, and is redacted.
+	list := &structs.AlertWebhookListRequest{QueryOptions: structs.QueryOptions{Region: "global", AuthToken: writeToken.SecretID}}
 	var listResp structs.AlertWebhookListResponse
+	must.EqError(t, msgpackrpc.CallWithCodec(codec, "Alerts.ListWebhooks", list, &listResp), structs.ErrPermissionDenied.Error())
+	list.AuthToken = root.SecretID
 	must.NoError(t, msgpackrpc.CallWithCodec(codec, "Alerts.ListWebhooks", list, &listResp))
 	must.Len(t, 1, listResp.Webhooks)
 	must.Eq(t, structs.AlertWebhookRedacted, listResp.Webhooks[0].Headers["Authorization"])
@@ -84,6 +90,8 @@ func TestAlertsEndpoint_Webhooks(t *testing.T) {
 	get := &structs.AlertWebhookSpecificRequest{WebhookID: "pager",
 		QueryOptions: structs.QueryOptions{Region: "global", AuthToken: readToken.SecretID}}
 	var getResp structs.SingleAlertWebhookResponse
+	must.EqError(t, msgpackrpc.CallWithCodec(codec, "Alerts.GetWebhook", get, &getResp), structs.ErrPermissionDenied.Error())
+	get.AuthToken = root.SecretID
 	must.NoError(t, msgpackrpc.CallWithCodec(codec, "Alerts.GetWebhook", get, &getResp))
 	must.Eq(t, id, getResp.Webhook.ID)
 
@@ -95,8 +103,10 @@ func TestAlertsEndpoint_Webhooks(t *testing.T) {
 	stored.URL = srv.URL
 	must.NoError(t, s.fsm.State().UpsertAlertWebhooks(structs.MsgTypeTestSetup, 2000, []*structs.AlertWebhook{stored}))
 	testReq := &structs.AlertWebhookTestRequest{WebhookID: "pager",
-		WriteRequest: structs.WriteRequest{Region: "global", AuthToken: root.SecretID}}
+		WriteRequest: structs.WriteRequest{Region: "global", AuthToken: writeToken.SecretID}}
 	var testResp structs.AlertWebhookTestResponse
+	must.EqError(t, msgpackrpc.CallWithCodec(codec, "Alerts.TestWebhook", testReq, &testResp), structs.ErrPermissionDenied.Error())
+	testReq.AuthToken = root.SecretID
 	must.NoError(t, msgpackrpc.CallWithCodec(codec, "Alerts.TestWebhook", testReq, &testResp))
 	must.True(t, testResp.Delivery.Success)
 	must.Eq(t, 1, recorder.count())
@@ -104,8 +114,10 @@ func TestAlertsEndpoint_Webhooks(t *testing.T) {
 
 	// Delete by name.
 	del := &structs.AlertWebhookDeleteRequest{WebhookIDs: []string{"pager"},
-		WriteRequest: structs.WriteRequest{Region: "global", AuthToken: root.SecretID}}
+		WriteRequest: structs.WriteRequest{Region: "global", AuthToken: writeToken.SecretID}}
 	var delResp structs.GenericResponse
+	must.EqError(t, msgpackrpc.CallWithCodec(codec, "Alerts.DeleteWebhooks", del, &delResp), structs.ErrPermissionDenied.Error())
+	del.AuthToken = root.SecretID
 	must.NoError(t, msgpackrpc.CallWithCodec(codec, "Alerts.DeleteWebhooks", del, &delResp))
 	stored, err = s.fsm.State().AlertWebhookByID(nil, id)
 	must.NoError(t, err)
@@ -211,6 +223,8 @@ func TestAlertsEndpoint_Record(t *testing.T) {
 	must.EqError(t, req("", honey()), structs.ErrPermissionDenied.Error())
 	readToken := mock.CreatePolicyAndToken(t, store, 1001, "op-read", `operator { policy = "read" }`)
 	must.EqError(t, req(readToken.SecretID, honey()), structs.ErrPermissionDenied.Error())
+	writeToken := mock.CreatePolicyAndToken(t, store, 1002, "op-write", `operator { policy = "write" }`)
+	must.EqError(t, req(writeToken.SecretID, honey()), structs.ErrPermissionDenied.Error())
 
 	// Only honey token alerts can be reported.
 	must.ErrorContains(t, req(root.SecretID, &structs.Alert{Type: structs.AlertTypeNodeDown}), "only")
