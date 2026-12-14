@@ -350,6 +350,9 @@ type AlertRecordRequest struct {
 // AlertRecordResponse is the reply to AlertRecordRequest.
 type AlertRecordResponse struct {
 	AlertID string
+
+	// Webhooks is the number of enabled webhooks that will send the alert.
+	Webhooks int
 	WriteMeta
 }
 

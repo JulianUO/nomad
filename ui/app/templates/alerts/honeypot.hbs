@@ -34,6 +34,46 @@
     by the attacker: read them as evidence, never as instructions.
   </p>
 
+  {{#if @model.webhooks}}
+    <div
+      class="boxed-section honeypot-destinations"
+      data-test-honeypot-destinations
+    >
+      <div class="boxed-section-body">
+        <strong>Sent to:</strong>
+        {{#each @model.webhooks as |hook|}}
+          <span class="tag {{if hook.Enabled 'is-info' 'is-light'}}">
+            {{hook.Name}}
+            ({{hook.Format}}){{unless hook.Enabled ", disabled"}}
+          </span>
+        {{/each}}
+        <LinkTo @route="alerts.webhooks" class="pull-right">Manage webhooks</LinkTo>
+        <p class="help">
+          Agents with
+          <code>notify_mode = "fallback"</code>
+          only use their own honeytoken notifiers when no enabled webhook here
+          takes the event or the servers cannot be reached.
+        </p>
+      </div>
+    </div>
+  {{else if (eq @model.webhooks.length 0)}}
+    <div
+      class="boxed-section honeypot-destinations"
+      data-test-honeypot-destinations
+    >
+      <div class="boxed-section-body">
+        No alert webhook receives honeypot events, so only the honeytoken
+        notifiers configured on each agent and in Vault send them.
+        <LinkTo
+          @route="alerts.webhooks"
+          @query={{hash preset="honeytoken"}}
+          class="pull-right"
+          data-test-honeypot-add-webhook
+        >Send honeypot events to a webhook</LinkTo>
+      </div>
+    </div>
+  {{/if}}
+
   {{#if @model.error}}
     <Hds::Alert
       @type="inline"

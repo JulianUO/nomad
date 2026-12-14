@@ -596,6 +596,23 @@ func alertPayload(format string, a *structs.Alert) ([]byte, error) {
 		add("Job", a.JobID)
 		add("Allocation", a.AllocID)
 		add("Node", a.NodeName)
+		if a.Type == structs.AlertTypeHoneytoken {
+			// Attacker-supplied values are shown as code so Slack does not
+			// render links or mentions from them.
+			code := func(k string) {
+				if v := a.Details[k]; v != "" {
+					v = strings.ReplaceAll(v, "`", "'")
+					if len(v) > 300 {
+						v = v[:300] + "…"
+					}
+					fields = append(fields, fmt.Sprintf("*%s:* `%s`", k, v))
+				}
+			}
+			for _, k := range []string{"token_kind", "detector", "remote_addr", "reverse_dns",
+				"user_agent", "method", "path", "action", "action_error"} {
+				code(k)
+			}
+		}
 		return json.Marshal(map[string]any{
 			"text": title,
 			"blocks": []map[string]any{
@@ -641,6 +658,14 @@ func alertTitle(a *structs.Alert) string {
 		return prefix + "Nomad: node down"
 	case structs.AlertTypeJobDead:
 		return prefix + "Nomad: job dead"
+	case structs.AlertTypeHoneytoken:
+		switch a.Details["event"] {
+		case "self-report":
+			return prefix + "Nomad: honey token attacker self-report"
+		case "activity-summary":
+			return prefix + "Nomad: honey token activity summary"
+		}
+		return prefix + "Nomad: honey token used"
 	}
 	return prefix + "Nomad alert"
 }

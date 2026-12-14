@@ -45,16 +45,18 @@ func newHoneyGuard(agent *Agent, config *Config) (*honeytoken.Guard, error) {
 	if err != nil {
 		return nil, err
 	}
-	g.SetRecorder(func(ctx context.Context, e event.Event) error {
-		return recordHoneyEvent(agent, ht, e)
+	g.SetRecorder(func(ctx context.Context, e event.Event) (bool, error) {
+		n, err := recordHoneyEvent(agent, ht, e)
+		return n > 0, err
 	})
 	return g, nil
 }
 
 // recordHoneyEvent stores a honey token event in the alert history. A client
 // agent reports as its node; a server-only agent uses action_nomad_token,
-// which then needs operator:write.
-func recordHoneyEvent(agent RPCer, cfg *honeytoken.Config, e event.Event) error {
+// which then needs operator:write. It returns how many alert webhooks will
+// send the event.
+func recordHoneyEvent(agent RPCer, cfg *honeytoken.Config, e event.Event) (int, error) {
 	args := &structs.AlertRecordRequest{
 		Alert: honeyEventAlert(e),
 		WriteRequest: structs.WriteRequest{
@@ -62,15 +64,21 @@ func recordHoneyEvent(agent RPCer, cfg *honeytoken.Config, e event.Event) error 
 		},
 	}
 	var reply structs.AlertRecordResponse
-	if c := agent.Client(); c != nil {
-		args.AuthToken = c.NodeAuthToken()
-		return c.RPC("Alerts.Record", args, &reply)
+	var err error
+	switch {
+	case agent.Client() != nil:
+		args.AuthToken = agent.Client().NodeAuthToken()
+		err = agent.Client().RPC("Alerts.Record", args, &reply)
+	case agent.Server() != nil:
+		args.AuthToken = cfg.ActionNomadToken
+		err = agent.Server().RPC("Alerts.Record", args, &reply)
+	default:
+		err = errors.New("agent has neither a client nor a server")
 	}
-	if agent.Server() == nil {
-		return errors.New("agent has neither a client nor a server")
+	if err != nil {
+		return 0, err
 	}
-	args.AuthToken = cfg.ActionNomadToken
-	return agent.Server().RPC("Alerts.Record", args, &reply)
+	return reply.Webhooks, nil
 }
 
 // honeyEventAlert turns a honey token event into an alert. Every text field
@@ -170,10 +178,13 @@ func (s *HTTPServer) HoneytokenEventRequest(resp http.ResponseWriter, req *http.
 	if e.Kind == "" {
 		return nil, CodedError(http.StatusBadRequest, "invalid event: missing kind")
 	}
-	if err := recordHoneyEvent(s.agent, cfg, e); err != nil {
+	n, err := recordHoneyEvent(s.agent, cfg, e)
+	if err != nil {
 		return nil, err
 	}
-	return nil, nil
+	// The sender (the Vault plugin or the audit responder) only sees the
+	// status, but the count helps when debugging with curl.
+	return map[string]int{"Webhooks": n}, nil
 }
 
 func validHoneySignature(secret string, body []byte, header string) bool {

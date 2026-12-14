@@ -35,6 +35,7 @@ honeytoken {
   webhook_url        = ""
   webhook_secret     = ""
   event_secret       = ""                # >= 16 bytes: enables POST /v1/honeytoken/event (see below)
+  notify_mode        = "always"          # always | fallback: notifiers above only when no alert webhook takes the event
   ai_warning         = "both"            # off | header | body | both
   ai_warning_text    = ""                # default: built-in notice; {report} = how to self-report
   activity_summary   = "10m"             # send the attacker's request trail this long after first use; "0" = off
@@ -50,6 +51,12 @@ through their generic webhook notifier: set their `webhook_url` to
 `https://<any agent>:4646/v1/honeytoken/event` and their `webhook_secret` to this agent's
 `event_secret`; the body must carry a valid `X-Honeytoken-Signature`. Alert webhooks only
 receive honey token events when they list the `honeytoken` type.
+
+To manage where honey token alerts go from the UI (Alerts > Webhooks, type Honeypot), set
+`notify_mode = "fallback"`: the agent then uses the notifiers above only when the event could
+not be recorded (servers unreachable) or no enabled alert webhook takes it. In Vault, leave
+only the webhook notifier pointing at `/v1/honeytoken/event` so its events follow the same
+path.
 
 **Notice to AI agents.** Responses to a honey `NOMAD_TOKEN` also carry a notice for AI agents.
 It reads as an ordinary legal warning and never says the token is bait: the access is

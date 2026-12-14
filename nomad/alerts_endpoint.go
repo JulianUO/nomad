@@ -505,6 +505,16 @@ func (a *Alerts) Record(args *structs.AlertRecordRequest, reply *structs.AlertRe
 	}
 	a.srv.logger.Named("alerts").Warn("honey token event recorded", "alert_id", alert.ID, "message", alert.Message)
 
+	// Tell the agent whether anyone will be told, so it can fall back to
+	// its own notifiers.
+	if iter, err := a.srv.State().AlertWebhooks(nil); err == nil {
+		for raw := iter.Next(); raw != nil; raw = iter.Next() {
+			if raw.(*structs.AlertWebhook).Matches(alert) {
+				reply.Webhooks++
+			}
+		}
+	}
+
 	// Deliver in the background: the reporting agent should not wait on
 	// slow webhooks.
 	go a.srv.alertManager.deliverAndRecord(a.srv.shutdownCtx, []*structs.Alert{alert.Copy()})

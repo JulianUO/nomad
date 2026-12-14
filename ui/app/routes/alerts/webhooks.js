@@ -18,6 +18,16 @@ export default class AlertsWebhooksRoute extends Route {
     return { webhooks: (await response.json()) || [], error: null };
   }
 
+  // ?preset=honeytoken opens the form for a webhook that receives honeypot
+  // events, from the Honeypot tab.
+  setupController(controller, model) {
+    super.setupController(controller, model);
+    if (controller.preset) {
+      controller.newWebhook([controller.preset]);
+      controller.preset = null;
+    }
+  }
+
   resetController(controller, isExiting) {
     if (isExiting) {
       controller.cancelEdit();

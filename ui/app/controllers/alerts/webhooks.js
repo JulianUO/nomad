@@ -70,6 +70,9 @@ export default class AlertsWebhooksController extends Controller {
   @service token;
   @service notifications;
 
+  queryParams = ['preset'];
+  @tracked preset = null;
+
   @tracked form = null;
   @tracked formError = null;
   @tracked isSaving = false;
@@ -98,8 +101,11 @@ export default class AlertsWebhooksController extends Controller {
   }
 
   @action
-  newWebhook() {
+  newWebhook(types) {
     this.form = new WebhookForm();
+    // Called with the click event from the Add button, or with a list of
+    // types from a preset.
+    if (Array.isArray(types)) this.form.types = types;
     this.formError = null;
   }
 

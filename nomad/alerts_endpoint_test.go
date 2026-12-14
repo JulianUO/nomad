@@ -215,8 +215,12 @@ func TestAlertsEndpoint_Record(t *testing.T) {
 	// Only honey token alerts can be reported.
 	must.ErrorContains(t, req(root.SecretID, &structs.Alert{Type: structs.AlertTypeNodeDown}), "only")
 
-	// A node may report with its secret.
-	must.NoError(t, req(node.SecretID, honey()))
+	// A node may report with its secret; one webhook takes the event.
+	args := &structs.AlertRecordRequest{Alert: honey(),
+		WriteRequest: structs.WriteRequest{Region: "global", AuthToken: node.SecretID}}
+	var reply structs.AlertRecordResponse
+	must.NoError(t, msgpackrpc.CallWithCodec(codec, "Alerts.Record", args, &reply))
+	must.Eq(t, 1, reply.Webhooks)
 
 	must.Wait(t, wait.InitialSuccess(wait.TestFunc(func() (bool, error) {
 		iter, err := s.State().Alerts(nil, state.SortDefault)
