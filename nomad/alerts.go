@@ -203,11 +203,16 @@ func (m *alertManager) run(stopCh <-chan struct{}) {
 				[]metrics.Label{{Name: "type", Value: a.Type}})
 		}
 
-		delivered := m.deliverAll(ctx, alerts)
-		if len(delivered) > 0 {
-			if err := m.record(delivered); err != nil {
-				m.logger.Error("failed to record alert deliveries", "error", err)
-			}
+		m.deliverAndRecord(ctx, alerts)
+	}
+}
+
+// deliverAndRecord sends alerts to their webhooks and stores the results.
+func (m *alertManager) deliverAndRecord(ctx context.Context, alerts []*structs.Alert) {
+	delivered := m.deliverAll(ctx, alerts)
+	if len(delivered) > 0 {
+		if err := m.record(delivered); err != nil {
+			m.logger.Error("failed to record alert deliveries", "error", err)
 		}
 	}
 }

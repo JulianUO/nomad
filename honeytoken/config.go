@@ -42,6 +42,13 @@ type Config struct {
 	WebhookURL       string `hcl:"webhook_url"`
 	WebhookSecret    string `hcl:"webhook_secret" json:"-"`
 
+	// EventSecret enables POST /v1/honeytoken/event on this agent, which
+	// records honey token events from other detectors (the Vault plugin and
+	// the audit responder) in the Nomad alert history. They send them with
+	// their webhook notifier: webhook_url pointing at this endpoint and
+	// webhook_secret set to this value, which signs the body.
+	EventSecret string `hcl:"event_secret" json:"-"`
+
 	// AIWarning places a defensive notice to AI agents in responses to a
 	// honey NOMAD_TOKEN: off, header, body or both (default).
 	AIWarning     string `hcl:"ai_warning"`
@@ -110,6 +117,7 @@ func (c *Config) Merge(b *Config) *Config {
 	str(&r.XMattersPassword, b.XMattersPassword)
 	str(&r.WebhookURL, b.WebhookURL)
 	str(&r.WebhookSecret, b.WebhookSecret)
+	str(&r.EventSecret, b.EventSecret)
 	str(&r.AIWarning, b.AIWarning)
 	str(&r.AIWarningText, b.AIWarningText)
 	str(&r.ActivitySummaryHCL, b.ActivitySummaryHCL)
@@ -137,6 +145,9 @@ func (c *Config) Finalize() error {
 	}
 	if len(c.ClusterKey) < 16 {
 		return fmt.Errorf("honeytoken: cluster_key (or %s) must be at least 16 bytes", KeyEnv)
+	}
+	if c.EventSecret != "" && len(c.EventSecret) < 16 {
+		return fmt.Errorf("honeytoken: event_secret must be at least 16 bytes")
 	}
 	if c.VaultMount == "" {
 		c.VaultMount = "nomad-prd-token"

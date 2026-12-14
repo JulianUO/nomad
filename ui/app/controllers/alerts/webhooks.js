@@ -78,7 +78,7 @@ export default class AlertsWebhooksController extends Controller {
   alertTypes = ALERT_TYPES;
 
   typeLabels(types) {
-    if (!types || !types.length) return 'All';
+    if (!types || !types.length) return 'All except Honeypot';
     return types
       .map((t) => ALERT_TYPES.find((x) => x.key === t)?.label || t)
       .join(', ');

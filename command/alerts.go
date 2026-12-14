@@ -27,6 +27,10 @@ Usage: nomad alerts [options]
   when a job dies without being stopped (batch jobs that finish successfully
   are not alerts). Each alert is sent to the configured webhooks.
 
+  Honey token events (a honey NOMAD_TOKEN or VAULT_TOKEN was used, the
+  attacker identified itself, or an activity summary) are listed too, with
+  type honeytoken.
+
   Job and allocation alerts are listed from all namespaces the token can read
   unless -namespace is set. Node alerts need node:read.
 
@@ -45,7 +49,8 @@ General Options:
 Alerts Options:
 
   -type <type>
-    Only show alerts of this type: alloc-failed, node-down or job-dead.
+    Only show alerts of this type: alloc-failed, node-down, job-dead or
+    honeytoken.
 
   -n <count>
     How many alerts to show. Defaults to 20.
@@ -78,7 +83,7 @@ func (c *AlertsCommand) Synopsis() string {
 func (c *AlertsCommand) AutocompleteFlags() complete.Flags {
 	return mergeAutocompleteFlags(c.Meta.AutocompleteFlags(FlagSetClient),
 		complete.Flags{
-			"-type":       complete.PredictSet(api.AlertTypeAllocFailed, api.AlertTypeNodeDown, api.AlertTypeJobDead),
+			"-type":       complete.PredictSet(api.AlertTypeAllocFailed, api.AlertTypeNodeDown, api.AlertTypeJobDead, api.AlertTypeHoneytoken),
 			"-n":          complete.PredictAnything,
 			"-page-token": complete.PredictAnything,
 			"-filter":     complete.PredictAnything,
@@ -119,9 +124,9 @@ func (c *AlertsCommand) Run(args []string) int {
 		return 1
 	}
 	switch alertType {
-	case "", api.AlertTypeAllocFailed, api.AlertTypeNodeDown, api.AlertTypeJobDead:
+	case "", api.AlertTypeAllocFailed, api.AlertTypeNodeDown, api.AlertTypeJobDead, api.AlertTypeHoneytoken:
 	default:
-		c.Ui.Error(fmt.Sprintf("Invalid -type %q: must be alloc-failed, node-down or job-dead", alertType))
+		c.Ui.Error(fmt.Sprintf("Invalid -type %q: must be alloc-failed, node-down, job-dead or honeytoken", alertType))
 		return 1
 	}
 

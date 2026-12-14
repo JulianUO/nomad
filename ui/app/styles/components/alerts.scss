@@ -30,6 +30,34 @@
     &.is-node-down {
       background: $orange;
     }
+
+    &.is-honey-detection {
+      background: $red;
+    }
+
+    &.is-honey-self-report {
+      background: $purple;
+    }
+
+    &.is-honey-activity-summary {
+      background: $orange;
+    }
+  }
+
+  .honeypot-note {
+    margin-bottom: 1rem;
+  }
+
+  .honeypot-request {
+    word-break: break-all;
+  }
+
+  .honeypot-pre {
+    max-height: 20rem;
+    overflow: auto;
+    white-space: pre-wrap;
+    word-break: break-all;
+    font-size: 0.8rem;
   }
 
   .alert-text-danger {

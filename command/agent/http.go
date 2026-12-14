@@ -465,6 +465,7 @@ func (s *HTTPServer) registerHandlers(enableDebug bool) {
 	s.mux.HandleFunc("/v1/alert/", s.wrap(s.AlertSpecificRequest))
 	s.mux.HandleFunc("/v1/alerts/webhooks", s.wrap(s.AlertWebhooksRequest))
 	s.mux.HandleFunc("/v1/alerts/webhook/", s.wrap(s.AlertWebhookSpecificRequest))
+	s.mux.HandleFunc("/v1/honeytoken/event", s.wrap(s.HoneytokenEventRequest))
 
 	s.mux.HandleFunc("/v1/allocations", s.wrap(s.AllocsRequest))
 	s.mux.HandleFunc("/v1/allocation/", s.wrap(s.AllocSpecificRequest))

@@ -56,6 +56,11 @@ func TestAlertWebhook_Matches(t *testing.T) {
 
 	hook.Namespaces = []string{"dev", "prod"}
 	must.True(t, hook.Matches(allocAlert))
+
+	// Honey token events only go to webhooks that list them.
+	honey := &Alert{Type: AlertTypeHoneytoken, Namespace: "prod"}
+	must.False(t, (&AlertWebhook{Enabled: true}).Matches(honey))
+	must.True(t, (&AlertWebhook{Enabled: true, Types: []string{AlertTypeHoneytoken}}).Matches(honey))
 }
 
 func TestAlertWebhook_Redaction(t *testing.T) {

@@ -7,7 +7,7 @@ import Controller from '@ember/controller';
 import { action } from '@ember/object';
 import { tracked } from '@glimmer/tracking';
 import { getOwner } from '@ember/owner';
-import { ALERT_TYPES } from '../../utils/alerts';
+import { ALERT_TYPES, HONEYTOKEN } from '../../utils/alerts';
 
 export default class AlertsIndexController extends Controller {
   queryParams = ['type', 'pageSize', 'nextToken', 'searchTerm', 'currentAlert'];
@@ -24,7 +24,10 @@ export default class AlertsIndexController extends Controller {
   get optionsType() {
     return [
       { key: null, label: 'All' },
-      ...ALERT_TYPES.map((t) => ({ key: t.key, label: t.label })),
+      ...ALERT_TYPES.filter((t) => t.key !== HONEYTOKEN).map((t) => ({
+        key: t.key,
+        label: t.label,
+      })),
     ];
   }
 
@@ -73,8 +76,10 @@ export default class AlertsIndexController extends Controller {
     this.currentAlert = null;
   }
 
+  routeName = 'route:alerts.index';
+
   @action
   refresh() {
-    getOwner(this).lookup('route:alerts.index').refresh();
+    getOwner(this).lookup(this.routeName).refresh();
   }
 }

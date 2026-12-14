@@ -191,8 +191,10 @@ Alerts Webhook Apply Options:
     X-Nomad-Signature header as "sha256=<digest>".
 
   -type <type>
-    Only send alerts of this type (alloc-failed, node-down, job-dead). May be
-    repeated. Defaults to all types. Use -type "" to reset to all.
+    Only send alerts of this type (alloc-failed, node-down, job-dead,
+    honeytoken). May be repeated. Defaults to all types except honeytoken,
+    which is only sent when listed (honey token events already go to the
+    honeytoken notifiers). Use -type "" to reset to the default.
 
   -namespaces <ns1,ns2>
     Only send job and allocation alerts from these namespaces. Node alerts
@@ -214,7 +216,7 @@ func (c *AlertsWebhookApplyCommand) AutocompleteFlags() complete.Flags {
 			"-format":     complete.PredictSet(api.AlertWebhookFormatJSON, api.AlertWebhookFormatSlack),
 			"-header":     complete.PredictAnything,
 			"-secret":     complete.PredictAnything,
-			"-type":       complete.PredictSet(api.AlertTypeAllocFailed, api.AlertTypeNodeDown, api.AlertTypeJobDead),
+			"-type":       complete.PredictSet(api.AlertTypeAllocFailed, api.AlertTypeNodeDown, api.AlertTypeJobDead, api.AlertTypeHoneytoken),
 			"-namespaces": complete.PredictAnything,
 			"-enabled":    complete.PredictSet("true", "false"),
 		})

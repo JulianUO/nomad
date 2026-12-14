@@ -26,10 +26,16 @@ const (
 	// stopped by an operator. Batch jobs that finished successfully are not
 	// reported.
 	AlertTypeJobDead = "job-dead"
+
+	// AlertTypeHoneytoken records a honey token event: a honey NOMAD_TOKEN
+	// or VAULT_TOKEN was used, the attacker identified itself, or an
+	// activity summary. They are reported by agents rather than seen in the
+	// state store, and are only sent to webhooks that list this type.
+	AlertTypeHoneytoken = "honeytoken"
 )
 
 // AlertTypes lists every alert type, in display order.
-var AlertTypes = []string{AlertTypeAllocFailed, AlertTypeNodeDown, AlertTypeJobDead}
+var AlertTypes = []string{AlertTypeAllocFailed, AlertTypeNodeDown, AlertTypeJobDead, AlertTypeHoneytoken}
 
 // Alert severities.
 const (
@@ -171,7 +177,8 @@ type AlertWebhook struct {
 	// digest is sent in the X-Nomad-Signature header.
 	Secret string
 
-	// Types limits the webhook to these alert types. Empty means all.
+	// Types limits the webhook to these alert types. Empty means all except
+	// honeytoken, which must be listed explicitly.
 	Types []string
 
 	// Namespaces limits job and allocation alerts to these namespaces. Empty
@@ -237,7 +244,13 @@ func (w *AlertWebhook) Matches(a *Alert) bool {
 	if w == nil || a == nil || !w.Enabled {
 		return false
 	}
-	if len(w.Types) > 0 && !slices.Contains(w.Types, a.Type) {
+	if len(w.Types) == 0 {
+		// Honey token events already go to the honeytoken notifiers, so
+		// they are only sent to webhooks that ask for them.
+		if a.Type == AlertTypeHoneytoken {
+			return false
+		}
+	} else if !slices.Contains(w.Types, a.Type) {
 		return false
 	}
 	if len(w.Namespaces) > 0 && a.Namespace != "" &&
@@ -325,6 +338,19 @@ type SingleAlertResponse struct {
 type AlertUpsertRequest struct {
 	Alerts []*Alert
 	WriteRequest
+}
+
+// AlertRecordRequest records an alert reported by an agent, such as a honey
+// token event. Only nodes and operator:write tokens may send it.
+type AlertRecordRequest struct {
+	Alert *Alert
+	WriteRequest
+}
+
+// AlertRecordResponse is the reply to AlertRecordRequest.
+type AlertRecordResponse struct {
+	AlertID string
+	WriteMeta
 }
 
 // AlertWebhookListRequest lists webhooks.

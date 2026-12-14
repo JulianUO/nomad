@@ -5,16 +5,20 @@ package nomad
 
 import (
 	"net/http/httptest"
+	"strings"
 	"testing"
+	"time"
 
 	msgpackrpc "github.com/hashicorp/net-rpc-msgpackrpc/v2"
 	"github.com/hashicorp/nomad/acl"
 	"github.com/hashicorp/nomad/ci"
 	"github.com/hashicorp/nomad/helper/uuid"
 	"github.com/hashicorp/nomad/nomad/mock"
+	"github.com/hashicorp/nomad/nomad/state"
 	"github.com/hashicorp/nomad/nomad/structs"
 	"github.com/hashicorp/nomad/testutil"
 	"github.com/shoenig/test/must"
+	"github.com/shoenig/test/wait"
 )
 
 func TestAlertsEndpoint_Webhooks(t *testing.T) {
@@ -168,4 +172,70 @@ func TestAlertsEndpoint_List(t *testing.T) {
 	get.AuthToken = root.SecretID
 	must.NoError(t, msgpackrpc.CallWithCodec(codec, "Alerts.GetAlert", get, &getResp))
 	must.Eq(t, prodAlert.ID, getResp.Alert.ID)
+}
+
+func TestAlertsEndpoint_Record(t *testing.T) {
+	ci.Parallel(t)
+
+	s, root, cleanup := TestACLServer(t, nil)
+	defer cleanup()
+	codec := rpcClient(t, s)
+	testutil.WaitForLeader(t, s.RPC)
+	store := s.fsm.State()
+
+	recorder := &webhookRecorder{}
+	srv := httptest.NewServer(recorder)
+	defer srv.Close()
+	// One webhook asks for honey token events; the other takes the default
+	// (everything else) and must not receive them.
+	must.NoError(t, store.UpsertAlertWebhooks(structs.MsgTypeTestSetup, 900, []*structs.AlertWebhook{
+		{ID: uuid.Generate(), Name: "honey", URL: srv.URL, Enabled: true, Types: []string{structs.AlertTypeHoneytoken}},
+		{ID: uuid.Generate(), Name: "default", URL: srv.URL + "/default", Enabled: true},
+	}))
+
+	node := mock.Node()
+	must.NoError(t, store.UpsertNode(structs.MsgTypeTestSetup, 1000, node))
+
+	req := func(token string, alert *structs.Alert) error {
+		args := &structs.AlertRecordRequest{Alert: alert,
+			WriteRequest: structs.WriteRequest{Region: "global", AuthToken: token}}
+		var reply structs.AlertRecordResponse
+		return msgpackrpc.CallWithCodec(codec, "Alerts.Record", args, &reply)
+	}
+	honey := func() *structs.Alert {
+		return &structs.Alert{Type: structs.AlertTypeHoneytoken, Message: "honey used",
+			Details: map[string]string{"payload": strings.Repeat("x", 10000)}}
+	}
+
+	// Anonymous and read-only tokens are refused.
+	must.EqError(t, req("", honey()), structs.ErrPermissionDenied.Error())
+	readToken := mock.CreatePolicyAndToken(t, store, 1001, "op-read", `operator { policy = "read" }`)
+	must.EqError(t, req(readToken.SecretID, honey()), structs.ErrPermissionDenied.Error())
+
+	// Only honey token alerts can be reported.
+	must.ErrorContains(t, req(root.SecretID, &structs.Alert{Type: structs.AlertTypeNodeDown}), "only")
+
+	// A node may report with its secret.
+	must.NoError(t, req(node.SecretID, honey()))
+
+	must.Wait(t, wait.InitialSuccess(wait.TestFunc(func() (bool, error) {
+		iter, err := s.State().Alerts(nil, state.SortDefault)
+		if err != nil {
+			return false, err
+		}
+		raw := iter.Next()
+		if raw == nil {
+			return false, nil
+		}
+		return len(raw.(*structs.Alert).Deliveries) == 1, nil
+	}), wait.Timeout(10*time.Second), wait.Gap(50*time.Millisecond)))
+
+	iter, err := s.State().Alerts(nil, state.SortDefault)
+	must.NoError(t, err)
+	got := iter.Next().(*structs.Alert)
+	must.Eq(t, structs.AlertSeverityCritical, got.Severity)
+	must.Eq(t, "global", got.Region)
+	must.Eq(t, "honey", got.Deliveries[0].WebhookName)
+	must.True(t, len(got.Details["payload"]) <= maxReportedDetail+len("…"))
+	must.Eq(t, 1, recorder.count())
 }

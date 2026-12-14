@@ -13,6 +13,7 @@ const (
 	AlertTypeAllocFailed = "alloc-failed"
 	AlertTypeNodeDown    = "node-down"
 	AlertTypeJobDead     = "job-dead"
+	AlertTypeHoneytoken  = "honeytoken"
 )
 
 // Webhook payload formats.

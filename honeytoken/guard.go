@@ -45,6 +45,19 @@ type Guard struct {
 
 	// dispatch handles an event; replaced in tests.
 	dispatch func(token, allocPrefix string, e event.Event)
+
+	// recorder, when set, stores each event in the Nomad alert history.
+	recorder Recorder
+}
+
+// Recorder stores a honey token event in the Nomad alert history.
+type Recorder func(ctx context.Context, e event.Event) error
+
+// SetRecorder sets where events are recorded besides the notifiers.
+func (g *Guard) SetRecorder(r Recorder) {
+	if g != nil {
+		g.recorder = r
+	}
 }
 
 // NewGuard returns nil when honey tokens are disabled. selfAddr is the
@@ -245,6 +258,11 @@ func (g *Guard) handle(_ string, prefix string, e event.Event) {
 	}
 	if err := notify.All(ctx, g.notifiers, e); err != nil {
 		g.logger.Error("honey token notification failed", "error", err)
+	}
+	if g.recorder != nil {
+		if err := g.recorder(ctx, e); err != nil {
+			g.logger.Error("could not record honey token event in the alert history", "error", err)
+		}
 	}
 }
 

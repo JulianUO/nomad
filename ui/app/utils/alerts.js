@@ -10,7 +10,10 @@ export const ALERT_TYPES = [
   { key: 'alloc-failed', label: 'Allocation failed' },
   { key: 'node-down', label: 'Node down' },
   { key: 'job-dead', label: 'Job dead' },
+  { key: 'honeytoken', label: 'Honeypot' },
 ];
+
+export const HONEYTOKEN = 'honeytoken';
 
 export function alertTypeLabel(type) {
   return ALERT_TYPES.find((t) => t.key === type)?.label || type;
@@ -31,6 +34,7 @@ export function decorateAlert(alert) {
     jobRef: alert.JobID
       ? `${alert.JobID}@${alert.Namespace || 'default'}`
       : null,
+    detail: alert.Details || {},
     details,
     deliveries: deliveries.map((d) => ({
       ...d,

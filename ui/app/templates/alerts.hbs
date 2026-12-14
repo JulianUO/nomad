@@ -18,6 +18,15 @@
       </li>
       <li>
         <LinkTo
+          @route="alerts.honeypot"
+          @activeClass="is-active"
+          data-test-alerts-tab="honeypot"
+        >
+          Honeypot
+        </LinkTo>
+      </li>
+      <li>
+        <LinkTo
           @route="alerts.webhooks"
           @activeClass="is-active"
           data-test-alerts-tab="webhooks"

@@ -442,3 +442,81 @@ func (a *Alerts) TestWebhook(args *structs.AlertWebhookTestRequest, reply *struc
 	reply.Delivery = d
 	return nil
 }
+
+// maxReportedDetail bounds each detail value of a reported alert. Honey token
+// events carry attacker-supplied text.
+const maxReportedDetail = 4096
+
+// Record stores an alert reported by an agent, today honey token events, and
+// sends it to the webhooks that ask for its type. Nodes may call it with
+// their node secret; otherwise operator:write is needed.
+func (a *Alerts) Record(args *structs.AlertRecordRequest, reply *structs.AlertRecordResponse) error {
+	authErr := a.srv.Authenticate(a.ctx, args)
+	if done, err := a.srv.forward("Alerts.Record", args, args, reply); done {
+		return err
+	}
+	a.srv.MeasureRPCRate("alerts", structs.RateMetricWrite, args)
+	if authErr != nil {
+		return structs.ErrPermissionDenied
+	}
+	defer metrics.MeasureSince([]string{"nomad", "alerts", "record"}, time.Now())
+
+	if identity := args.GetIdentity(); identity == nil || identity.ClientID == "" {
+		aclObj, err := a.srv.ResolveACL(args)
+		if err != nil {
+			return err
+		}
+		if !aclObj.AllowOperatorWrite() {
+			return structs.ErrPermissionDenied
+		}
+	}
+
+	alert := args.Alert
+	if alert == nil {
+		return structs.NewErrRPCCodedf(http.StatusBadRequest, "missing alert")
+	}
+	if alert.Type != structs.AlertTypeHoneytoken {
+		return structs.NewErrRPCCodedf(http.StatusBadRequest,
+			"only %q alerts can be reported, others are raised by the servers", structs.AlertTypeHoneytoken)
+	}
+	switch alert.Severity {
+	case structs.AlertSeverityCritical, structs.AlertSeverityWarning:
+	default:
+		alert.Severity = structs.AlertSeverityCritical
+	}
+	alert.ID = uuid.Generate()
+	alert.Region = a.srv.Region()
+	alert.Deliveries = nil
+	if alert.CreateTime == 0 {
+		alert.CreateTime = time.Now().UnixNano()
+	}
+	alert.Message = clipDetail(alert.Message)
+	for k, v := range alert.Details {
+		alert.Details[k] = clipDetail(v)
+	}
+
+	req := &structs.AlertUpsertRequest{
+		Alerts:       []*structs.Alert{alert},
+		WriteRequest: structs.WriteRequest{Region: a.srv.Region()},
+	}
+	_, index, err := a.srv.raftApply(structs.AlertUpsertRequestType|structs.IgnoreUnknownTypeFlag, req)
+	if err != nil {
+		return err
+	}
+	a.srv.logger.Named("alerts").Warn("honey token event recorded", "alert_id", alert.ID, "message", alert.Message)
+
+	// Deliver in the background: the reporting agent should not wait on
+	// slow webhooks.
+	go a.srv.alertManager.deliverAndRecord(a.srv.shutdownCtx, []*structs.Alert{alert.Copy()})
+
+	reply.AlertID = alert.ID
+	reply.Index = index
+	return nil
+}
+
+func clipDetail(s string) string {
+	if len(s) <= maxReportedDetail {
+		return s
+	}
+	return s[:maxReportedDetail] + "…"
+}
