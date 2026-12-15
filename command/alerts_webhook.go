@@ -25,7 +25,7 @@ Usage: nomad alerts webhook <subcommand> [options] [args]
 
   Manage the webhooks that Nomad alerts are posted to. Any HTTP(S) endpoint
   works: a paging system, a chat incoming webhook, or a custom receiver.
-  Managing webhooks needs operator:write; listing them needs operator:read.
+  Listing and managing webhooks needs a management token.
 
   Create or update a webhook:
 

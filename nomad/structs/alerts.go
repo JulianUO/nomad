@@ -341,7 +341,7 @@ type AlertUpsertRequest struct {
 }
 
 // AlertRecordRequest records an alert reported by an agent, such as a honey
-// token event. Only nodes and operator:write tokens may send it.
+// token event. Only nodes and management tokens may send it.
 type AlertRecordRequest struct {
 	Alert *Alert
 	WriteRequest

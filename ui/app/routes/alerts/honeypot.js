@@ -19,7 +19,7 @@ export default class AlertsHoneypotRoute extends AlertsIndexRoute {
     return { ...events, webhooks };
   }
 
-  // Webhooks need operator:read; without it the destinations box is hidden.
+  // Webhooks need a management token; without it the destinations box is hidden.
   async honeypotWebhooks() {
     try {
       const response = await this.token.authorizedRequest(

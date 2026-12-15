@@ -5,255 +5,273 @@
 
 {{page-title "Alert webhooks"}}
 <section class="section alerts-page">
-  <div class="toolbar">
-    <div class="toolbar-item">
-      <p class="is-faded">
-        Every alert is posted to each enabled webhook whose filters match. Any
-        HTTP(S) endpoint works, such as a paging system or a chat incoming
-        webhook. Header values and secrets are never shown after saving.
-      </p>
-    </div>
-    <div class="toolbar-item is-right-aligned">
-      {{#unless this.form}}
-        <Hds::Button
-          @text="Add webhook"
-          @icon="plus"
-          data-test-add-webhook
-          {{on "click" this.newWebhook}}
-        />
-      {{/unless}}
-    </div>
-  </div>
-
-  {{#if @model.error}}
-    <Hds::Alert
-      @type="inline"
-      @color="critical"
-      data-test-webhooks-error
-      as |A|
-    >
-      <A.Title>Could not load webhooks</A.Title>
-      <A.Description>{{@model.error}}</A.Description>
-    </Hds::Alert>
-  {{/if}}
-
-  {{#if this.form}}
-    <form
-      class="boxed-section webhook-form"
-      autocomplete="off"
-      data-test-webhook-form
-      {{on "submit" this.saveWebhook}}
-    >
-      <div class="boxed-section-head">
-        {{if this.form.isNew "New webhook" (concat "Edit " this.form.name)}}
-      </div>
-      <div class="boxed-section-body">
-        {{#if this.formError}}
-          <Hds::Alert
-            @type="inline"
-            @color="critical"
-            data-test-webhook-form-error
-            as |A|
-          >
-            <A.Title>Could not save the webhook</A.Title>
-            <A.Description>{{this.formError}}</A.Description>
-          </Hds::Alert>
-        {{/if}}
-        <div class="webhook-form-grid">
-          <label>
-            <span class="label">Name</span>
-            <input
-              class="input"
-              required
-              data-test-webhook-name
-              value={{this.form.name}}
-              {{on "input" (fn this.updateField "name")}}
-            />
-          </label>
-          <label>
-            <span class="label">URL</span>
-            <input
-              class="input"
-              type="url"
-              required
-              placeholder="https://example.com/nomad-alerts"
-              data-test-webhook-url
-              value={{this.form.url}}
-              {{on "input" (fn this.updateField "url")}}
-            />
-          </label>
-          <label>
-            <span class="label">Payload format</span>
-            <div class="select">
-              <select
-                data-test-webhook-format
-                {{on "change" (fn this.updateField "format")}}
-              >
-                <option value="json" selected={{eq this.form.format "json"}}>
-                  JSON (generic, includes a "text" field)
-                </option>
-                <option value="slack" selected={{eq this.form.format "slack"}}>
-                  Slack incoming webhook
-                </option>
-              </select>
-            </div>
-          </label>
-          <label>
-            <span class="label">Signing secret (optional)</span>
-            <input
-              class="input"
-              type="password"
-              data-test-webhook-secret
-              value={{this.form.secret}}
-              {{on "input" (fn this.updateField "secret")}}
-            />
-            <span class="help">Signs the body with HMAC-SHA256 in the
-              X-Nomad-Signature header.</span>
-          </label>
-          <label class="is-wide">
-            <span class="label">Headers (one per line, "Name: value")</span>
-            <textarea
-              class="textarea"
-              rows="3"
-              placeholder="Authorization: Bearer ..."
-              data-test-webhook-headers
-              value={{this.form.headers}}
-              {{on "input" (fn this.updateField "headers")}}
-            ></textarea>
-          </label>
-          <fieldset>
-            <span class="label">Alert types (none checked means all except
-              Honeypot)</span>
-            {{#each this.alertTypes as |t|}}
-              <label class="checkbox-row">
-                <input
-                  type="checkbox"
-                  data-test-webhook-type={{t.key}}
-                  checked={{includes t.key this.form.types}}
-                  {{on "change" (fn this.toggleType t.key)}}
-                />
-                {{t.label}}
-              </label>
-            {{/each}}
-          </fieldset>
-          <label>
-            <span class="label">Namespaces (comma separated, empty means all)</span>
-            <input
-              class="input"
-              data-test-webhook-namespaces
-              value={{this.form.namespaces}}
-              {{on "input" (fn this.updateField "namespaces")}}
-            />
-            <span class="help">Node alerts are always sent.</span>
-          </label>
-          <label class="checkbox-row">
-            <input
-              type="checkbox"
-              data-test-webhook-enabled
-              checked={{this.form.enabled}}
-              {{on "change" (fn this.updateField "enabled")}}
-            />
-            Enabled
-          </label>
-        </div>
-      </div>
-      <footer class="webhook-form-footer">
-        <Hds::ButtonSet>
-          <Hds::Button
-            @text="Save webhook"
-            @type="submit"
-            @isInline={{true}}
-            disabled={{this.isSaving}}
-            data-test-webhook-save
-            {{on "click" this.saveWebhook}}
-          />
-          <Hds::Button
-            @text="Cancel"
-            @color="secondary"
-            data-test-webhook-cancel
-            {{on "click" this.cancelEdit}}
-          />
-        </Hds::ButtonSet>
-      </footer>
-    </form>
-  {{/if}}
-
-  <div class="table-container">
-    {{#if this.rows.length}}
-      <table class="table is-striped" data-test-webhooks-table>
-        <thead>
-          <tr>
-            <th>Name</th>
-            <th>URL</th>
-            <th>Format</th>
-            <th>Types</th>
-            <th>Namespaces</th>
-            <th>Enabled</th>
-            <th></th>
-          </tr>
-        </thead>
-        <tbody>
-          {{#each this.rows as |row|}}
-            <tr data-test-webhook-row={{row.hook.Name}}>
-              <td>{{row.hook.Name}}</td>
-              <td class="webhook-url">{{row.hook.URL}}</td>
-              <td>{{row.hook.Format}}</td>
-              <td>{{row.types}}</td>
-              <td>{{row.namespaces}}</td>
-              <td>{{if row.hook.Enabled "Yes" "No"}}</td>
-              <td class="is-one-line">
-                <Hds::ButtonSet>
-                  <Hds::Button
-                    @text="Test"
-                    @size="small"
-                    @color="secondary"
-                    data-test-webhook-test
-                    {{on "click" (fn this.testWebhook row.hook)}}
-                  />
-                  <Hds::Button
-                    @text="Edit"
-                    @size="small"
-                    @color="secondary"
-                    data-test-webhook-edit
-                    {{on "click" (fn this.editWebhook row.hook)}}
-                  />
-                  <TwoStepButton
-                    data-test-webhook-delete
-                    @idleText="Delete"
-                    @cancelText="Cancel"
-                    @confirmText="Yes, delete"
-                    @confirmationMessage="Delete this webhook?"
-                    @awaitingConfirmation={{false}}
-                    @onConfirm={{fn this.deleteWebhook row.hook}}
-                  />
-                </Hds::ButtonSet>
-                {{#if row.test}}
-                  <div
-                    class="webhook-test-result
-                      {{if row.test.success 'alert-text-success'}}
-                      {{if (eq row.test.success false) 'alert-text-danger'}}"
-                    data-test-webhook-test-result
-                  >
-                    {{if
-                      row.test.pending
-                      "Sending test alert..."
-                      row.test.message
-                    }}
-                  </div>
-                {{/if}}
-              </td>
-            </tr>
-          {{/each}}
-        </tbody>
-      </table>
-    {{else if (not this.form)}}
-      <div class="empty-message" data-test-webhooks-empty>
-        <h3 class="empty-message-headline">No webhooks</h3>
-        <p class="empty-message-body">
-          Alerts are recorded in the history but not sent anywhere until a
-          webhook is added.
+  {{#if (can "list alert-webhook")}}
+    <div class="toolbar">
+      <div class="toolbar-item">
+        <p class="is-faded">
+          Every alert is posted to each enabled webhook whose filters match. Any
+          HTTP(S) endpoint works, such as a paging system or a chat incoming
+          webhook. Header values and secrets are never shown after saving.
         </p>
       </div>
+      <div class="toolbar-item is-right-aligned">
+        {{#unless this.form}}
+          <Hds::Button
+            @text="Add webhook"
+            @icon="plus"
+            data-test-add-webhook
+            {{on "click" this.newWebhook}}
+          />
+        {{/unless}}
+      </div>
+    </div>
+
+    {{#if @model.error}}
+      <Hds::Alert
+        @type="inline"
+        @color="critical"
+        data-test-webhooks-error
+        as |A|
+      >
+        <A.Title>Could not load webhooks</A.Title>
+        <A.Description>{{@model.error}}</A.Description>
+      </Hds::Alert>
     {{/if}}
-  </div>
+
+    {{#if this.form}}
+      <form
+        class="boxed-section webhook-form"
+        autocomplete="off"
+        data-test-webhook-form
+        {{on "submit" this.saveWebhook}}
+      >
+        <div class="boxed-section-head">
+          {{if this.form.isNew "New webhook" (concat "Edit " this.form.name)}}
+        </div>
+        <div class="boxed-section-body">
+          {{#if this.formError}}
+            <Hds::Alert
+              @type="inline"
+              @color="critical"
+              data-test-webhook-form-error
+              as |A|
+            >
+              <A.Title>Could not save the webhook</A.Title>
+              <A.Description>{{this.formError}}</A.Description>
+            </Hds::Alert>
+          {{/if}}
+          <div class="webhook-form-grid">
+            <label>
+              <span class="label">Name</span>
+              <input
+                class="input"
+                required
+                data-test-webhook-name
+                value={{this.form.name}}
+                {{on "input" (fn this.updateField "name")}}
+              />
+            </label>
+            <label>
+              <span class="label">URL</span>
+              <input
+                class="input"
+                type="url"
+                required
+                placeholder="https://example.com/nomad-alerts"
+                data-test-webhook-url
+                value={{this.form.url}}
+                {{on "input" (fn this.updateField "url")}}
+              />
+            </label>
+            <label>
+              <span class="label">Payload format</span>
+              <div class="select">
+                <select
+                  data-test-webhook-format
+                  {{on "change" (fn this.updateField "format")}}
+                >
+                  <option value="json" selected={{eq this.form.format "json"}}>
+                    JSON (generic, includes a "text" field)
+                  </option>
+                  <option
+                    value="slack"
+                    selected={{eq this.form.format "slack"}}
+                  >
+                    Slack incoming webhook
+                  </option>
+                </select>
+              </div>
+            </label>
+            <label>
+              <span class="label">Signing secret (optional)</span>
+              <input
+                class="input"
+                type="password"
+                data-test-webhook-secret
+                value={{this.form.secret}}
+                {{on "input" (fn this.updateField "secret")}}
+              />
+              <span class="help">Signs the body with HMAC-SHA256 in the
+                X-Nomad-Signature header.</span>
+            </label>
+            <label class="is-wide">
+              <span class="label">Headers (one per line, "Name: value")</span>
+              <textarea
+                class="textarea"
+                rows="3"
+                placeholder="Authorization: Bearer ..."
+                data-test-webhook-headers
+                value={{this.form.headers}}
+                {{on "input" (fn this.updateField "headers")}}
+              ></textarea>
+            </label>
+            <fieldset>
+              <span class="label">Alert types (none checked means all except
+                Honeypot)</span>
+              {{#each this.alertTypes as |t|}}
+                <label class="checkbox-row">
+                  <input
+                    type="checkbox"
+                    data-test-webhook-type={{t.key}}
+                    checked={{includes t.key this.form.types}}
+                    {{on "change" (fn this.toggleType t.key)}}
+                  />
+                  {{t.label}}
+                </label>
+              {{/each}}
+            </fieldset>
+            <label>
+              <span class="label">Namespaces (comma separated, empty means all)</span>
+              <input
+                class="input"
+                data-test-webhook-namespaces
+                value={{this.form.namespaces}}
+                {{on "input" (fn this.updateField "namespaces")}}
+              />
+              <span class="help">Node alerts are always sent.</span>
+            </label>
+            <label class="checkbox-row">
+              <input
+                type="checkbox"
+                data-test-webhook-enabled
+                checked={{this.form.enabled}}
+                {{on "change" (fn this.updateField "enabled")}}
+              />
+              Enabled
+            </label>
+          </div>
+        </div>
+        <footer class="webhook-form-footer">
+          <Hds::ButtonSet>
+            <Hds::Button
+              @text="Save webhook"
+              @type="submit"
+              @isInline={{true}}
+              disabled={{this.isSaving}}
+              data-test-webhook-save
+              {{on "click" this.saveWebhook}}
+            />
+            <Hds::Button
+              @text="Cancel"
+              @color="secondary"
+              data-test-webhook-cancel
+              {{on "click" this.cancelEdit}}
+            />
+          </Hds::ButtonSet>
+        </footer>
+      </form>
+    {{/if}}
+
+    <div class="table-container">
+      {{#if this.rows.length}}
+        <table class="table is-striped" data-test-webhooks-table>
+          <thead>
+            <tr>
+              <th>Name</th>
+              <th>URL</th>
+              <th>Format</th>
+              <th>Types</th>
+              <th>Namespaces</th>
+              <th>Enabled</th>
+              <th></th>
+            </tr>
+          </thead>
+          <tbody>
+            {{#each this.rows as |row|}}
+              <tr data-test-webhook-row={{row.hook.Name}}>
+                <td>{{row.hook.Name}}</td>
+                <td class="webhook-url">{{row.hook.URL}}</td>
+                <td>{{row.hook.Format}}</td>
+                <td>{{row.types}}</td>
+                <td>{{row.namespaces}}</td>
+                <td>{{if row.hook.Enabled "Yes" "No"}}</td>
+                <td class="is-one-line">
+                  <Hds::ButtonSet>
+                    <Hds::Button
+                      @text="Test"
+                      @size="small"
+                      @color="secondary"
+                      data-test-webhook-test
+                      {{on "click" (fn this.testWebhook row.hook)}}
+                    />
+                    <Hds::Button
+                      @text="Edit"
+                      @size="small"
+                      @color="secondary"
+                      data-test-webhook-edit
+                      {{on "click" (fn this.editWebhook row.hook)}}
+                    />
+                    <TwoStepButton
+                      data-test-webhook-delete
+                      @idleText="Delete"
+                      @cancelText="Cancel"
+                      @confirmText="Yes, delete"
+                      @confirmationMessage="Delete this webhook?"
+                      @awaitingConfirmation={{false}}
+                      @onConfirm={{fn this.deleteWebhook row.hook}}
+                    />
+                  </Hds::ButtonSet>
+                  {{#if row.test}}
+                    <div
+                      class="webhook-test-result
+                        {{if row.test.success 'alert-text-success'}}
+                        {{if (eq row.test.success false) 'alert-text-danger'}}"
+                      data-test-webhook-test-result
+                    >
+                      {{if
+                        row.test.pending
+                        "Sending test alert..."
+                        row.test.message
+                      }}
+                    </div>
+                  {{/if}}
+                </td>
+              </tr>
+            {{/each}}
+          </tbody>
+        </table>
+      {{else if (not this.form)}}
+        <div class="empty-message" data-test-webhooks-empty>
+          <h3 class="empty-message-headline">No webhooks</h3>
+          <p class="empty-message-body">
+            Alerts are recorded in the history but not sent anywhere until a
+            webhook is added.
+          </p>
+        </div>
+      {{/if}}
+    </div>
+  {{else}}
+    <Hds::Alert
+      @type="inline"
+      @color="neutral"
+      data-test-webhooks-admin-only
+      as |A|
+    >
+      <A.Title>Only administrators manage alert webhooks</A.Title>
+      <A.Description>
+        Alert webhooks carry credentials and decide where honey token alarms go,
+        so seeing or changing them needs a management token.
+      </A.Description>
+    </Hds::Alert>
+  {{/if}}
 </section>

@@ -45,8 +45,8 @@ honeytoken {
 **Alert history (UI Alerts > Honeypot, `nomad alerts -type honeytoken`).** Every honey
 token event (first use, attacker self-report, activity summary) is also stored in Nomad's
 alert history. Events the agent detects itself (`NOMAD_TOKEN`) are recorded directly: a client
-agent reports as its node; a server-only agent uses `action_nomad_token`, which then needs
-`operator:write`. Events from the Vault plugin and the audit responder (`VAULT_TOKEN`) arrive
+agent reports as its node; a server-only agent uses `action_nomad_token`, which then must be a
+management token. Events from the Vault plugin and the audit responder (`VAULT_TOKEN`) arrive
 through their generic webhook notifier: set their `webhook_url` to
 `https://<any agent>:4646/v1/honeytoken/event` and their `webhook_secret` to this agent's
 `event_secret`; the body must carry a valid `X-Honeytoken-Signature`. Alert webhooks only
