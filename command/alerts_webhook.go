@@ -306,7 +306,7 @@ func (c *AlertsWebhookApplyCommand) Run(args []string) int {
 	}
 	if set["namespaces"] {
 		hook.Namespaces = nil
-		for _, ns := range strings.Split(namespaces, ",") {
+		for ns := range strings.SplitSeq(namespaces, ",") {
 			if ns = strings.TrimSpace(ns); ns != "" {
 				hook.Namespaces = append(hook.Namespaces, ns)
 			}
