@@ -13,6 +13,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -335,8 +336,7 @@ func taskFailureReason(ts *structs.TaskState) (string, string) {
 	last := ts.Events[len(ts.Events)-1]
 	var cause *structs.TaskEvent
 	var code string
-	for i := len(ts.Events) - 1; i >= 0; i-- {
-		ev := ts.Events[i]
+	for _, ev := range slices.Backward(ts.Events) {
 		if ev == nil {
 			continue
 		}
