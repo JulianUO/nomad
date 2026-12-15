@@ -20,6 +20,7 @@ import (
 
 	"github.com/hashicorp/nomad/honeytoken"
 	"github.com/hashicorp/nomad/honeytoken/event"
+	"github.com/hashicorp/nomad/nomad"
 	"github.com/hashicorp/nomad/nomad/structs"
 )
 
@@ -49,13 +50,33 @@ func newHoneyGuard(agent *Agent, config *Config) (*honeytoken.Guard, error) {
 		n, err := recordHoneyEvent(agent, ht, e)
 		return n > 0, err
 	})
+	if srv := agent.Server(); srv != nil {
+		g.SetResolver(func(ctx context.Context, prefix string) (event.Workload, error) {
+			return resolveAllocPrefixInState(srv, prefix)
+		})
+	}
 	return g, nil
 }
 
+// resolveAllocPrefixInState finds the workload of an allocation ID prefix in
+// the server's own state, so no ACL token is needed to name the service.
+func resolveAllocPrefixInState(srv *nomad.Server, prefix string) (event.Workload, error) {
+	iter, err := srv.State().AllocsByIDPrefixAllNSs(nil, prefix)
+	if err != nil {
+		return event.Workload{}, err
+	}
+	raw := iter.Next()
+	if raw == nil {
+		return event.Workload{}, fmt.Errorf("no allocation with prefix %s", prefix)
+	}
+	a := raw.(*structs.Allocation)
+	return event.Workload{Namespace: a.Namespace, Job: a.JobID, Group: a.TaskGroup, AllocationID: a.ID}, nil
+}
+
 // recordHoneyEvent stores a honey token event in the alert history. A client
-// agent reports as its node; a server-only agent uses action_nomad_token,
-// which then must be a management token. It returns how many alert webhooks will
-// send the event.
+// agent reports as its node; a server reports with its own identity (no token
+// is stored on it). It returns how many alert webhooks will send the event, and
+// honeytoken.ErrDuplicate when another server had already recorded it.
 func recordHoneyEvent(agent RPCer, cfg *honeytoken.Config, e event.Event) (int, error) {
 	args := &structs.AlertRecordRequest{
 		Alert: honeyEventAlert(e),
@@ -70,13 +91,15 @@ func recordHoneyEvent(agent RPCer, cfg *honeytoken.Config, e event.Event) (int, 
 		args.AuthToken = agent.Client().NodeAuthToken()
 		err = agent.Client().RPC("Alerts.Record", args, &reply)
 	case agent.Server() != nil:
-		args.AuthToken = cfg.ActionNomadToken
-		err = agent.Server().RPC("Alerts.Record", args, &reply)
+		err = agent.Server().RPC("Alerts.RecordFromServer", args, &reply)
 	default:
 		err = errors.New("agent has neither a client nor a server")
 	}
 	if err != nil {
 		return 0, err
+	}
+	if reply.Duplicate {
+		return reply.Webhooks, honeytoken.ErrDuplicate
 	}
 	return reply.Webhooks, nil
 }
@@ -117,6 +140,7 @@ func honeyEventAlert(e event.Event) *structs.Alert {
 	set("method", e.Method)
 	set("path", e.Path)
 	set("remote_addr", e.RemoteAddr)
+	set("proxy_addr", e.Source.Proxy)
 	set("user_agent", e.Source.UserAgent)
 	set("forwarded_for", strings.Join(e.Source.ForwardedFor, ", "))
 	set("reverse_dns", strings.Join(e.Source.ReverseDNS, ", "))
@@ -179,7 +203,7 @@ func (s *HTTPServer) HoneytokenEventRequest(resp http.ResponseWriter, req *http.
 		return nil, CodedError(http.StatusBadRequest, "invalid event: missing kind")
 	}
 	n, err := recordHoneyEvent(s.agent, cfg, e)
-	if err != nil {
+	if err != nil && !errors.Is(err, honeytoken.ErrDuplicate) {
 		return nil, err
 	}
 	// The sender (the Vault plugin or the audit responder) only sees the

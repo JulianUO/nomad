@@ -353,6 +353,10 @@ type AlertRecordResponse struct {
 
 	// Webhooks is the number of enabled webhooks that will send the alert.
 	Webhooks int
+
+	// Duplicate is true when the same honey token event had been recorded
+	// by another server a moment ago, so nothing new was stored or sent.
+	Duplicate bool
 	WriteMeta
 }
 

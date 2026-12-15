@@ -57,6 +57,7 @@ type Source struct {
 	UserAgent    string   `json:"user_agent,omitempty"`
 	ForwardedFor []string `json:"forwarded_for,omitempty"` // X-Forwarded-For hops, client first
 	ReverseDNS   []string `json:"reverse_dns,omitempty"`   // PTR names of RemoteAddr
+	Proxy        string   `json:"proxy,omitempty"`         // trusted proxy that relayed the request; RemoteAddr is then the client it reported
 }
 
 // Access is one request made with a honey token.

@@ -69,3 +69,58 @@ func TestConfig_NotifyMode(t *testing.T) {
 	cfg = &Config{Enabled: &on, ClusterKey: testKey, EventSecret: "short"}
 	must.ErrorContains(t, cfg.Finalize(), "event_secret")
 }
+
+func TestGuard_ClientBehindProxy(t *testing.T) {
+	on := true
+	cfg := &Config{Enabled: &on, ClusterKey: testKey, TrustedProxies: []string{"10.20.124.0/24", "192.0.2.7"}}
+	must.NoError(t, cfg.Finalize())
+	g, err := NewGuard(cfg, "http://127.0.0.1:1", log.NewNullLogger())
+	must.NoError(t, err)
+
+	cases := []struct {
+		name string
+		peer string
+		xff  []string
+		want string
+	}{
+		{"trusted proxy relays the client", "10.20.124.30", []string{"203.0.113.9"}, "203.0.113.9"},
+		{"chain of trusted hops, rightmost untrusted wins", "10.20.124.30", []string{"198.51.100.1", "203.0.113.9", "192.0.2.7"}, "203.0.113.9"},
+		{"a client cannot forge its own source", "203.0.113.50", []string{"198.51.100.1"}, ""},
+		{"no header, nothing to say", "10.20.124.30", nil, ""},
+		{"every hop is a proxy", "10.20.124.30", []string{"192.0.2.7"}, ""},
+		{"garbage in the header is not trusted", "10.20.124.30", []string{"not-an-ip"}, ""},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			must.Eq(t, tc.want, g.clientBehindProxy(tc.peer, tc.xff))
+		})
+	}
+
+	bad := &Config{Enabled: &on, ClusterKey: testKey, TrustedProxies: []string{"10.0.0.0/99"}}
+	must.Error(t, bad.Finalize())
+}
+
+func TestGuard_DuplicateAndResolver(t *testing.T) {
+	on := true
+	cfg := &Config{Enabled: &on, ClusterKey: testKey}
+	must.NoError(t, cfg.Finalize())
+	g, err := NewGuard(cfg, "http://127.0.0.1:1", log.NewNullLogger())
+	must.NoError(t, err)
+	n := &countingNotifier{}
+	g.notifiers = []notify.Notifier{n}
+
+	g.SetResolver(func(_ context.Context, prefix string) (event.Workload, error) {
+		return event.Workload{Namespace: "plataforma", Job: "api", AllocationID: prefix}, nil
+	})
+	var seen event.Event
+	g.SetRecorder(func(_ context.Context, e event.Event) (bool, error) {
+		seen = e
+		return false, ErrDuplicate
+	})
+
+	g.handle("tok", testAlloc[:18], event.Event{Kind: event.KindNomad, FirstUse: true})
+	// The workload came from the resolver, not from the HTTP fallback.
+	must.Eq(t, "plataforma/api", seen.Workload.Service())
+	// Another server already announced it: no second notification.
+	must.Eq(t, 0, n.n)
+}

@@ -6,6 +6,7 @@ package honeytoken
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net"
 	"net/http"
@@ -49,6 +50,13 @@ type Guard struct {
 	// recorder, when set, stores each event in the Nomad alert history.
 	recorder Recorder
 
+	// resolver, when set, finds the workload of an allocation ID prefix
+	// without going through the HTTP API (a server reads its own state).
+	resolver Resolver
+
+	// trustedProxies are the networks whose X-Forwarded-For is believed.
+	trustedProxies []*net.IPNet
+
 	// notifyFallback sends to the notifiers only when the event could not be
 	// handed to an alert webhook (notify_mode = "fallback").
 	notifyFallback bool
@@ -57,6 +65,22 @@ type Guard struct {
 // Recorder stores a honey token event in the Nomad alert history. It reports
 // whether at least one alert webhook will send the event on.
 type Recorder func(ctx context.Context, e event.Event) (routed bool, err error)
+
+// ErrDuplicate is returned by a Recorder when the same event had already been
+// recorded by another server: nothing new was stored, and the notifiers must
+// not send it a second time.
+var ErrDuplicate = errors.New("honey token event already recorded")
+
+// Resolver finds the workload that owns an allocation ID prefix.
+type Resolver func(ctx context.Context, prefix string) (event.Workload, error)
+
+// SetResolver sets how the allocation of a honey token is looked up. The
+// HTTP lookup with action_nomad_token is the fallback.
+func (g *Guard) SetResolver(r Resolver) {
+	if g != nil {
+		g.resolver = r
+	}
+}
 
 // SetRecorder sets where events are recorded besides the notifiers.
 func (g *Guard) SetRecorder(r Recorder) {
@@ -79,15 +103,20 @@ func NewGuard(cfg *Config, selfAddr string, logger log.Logger) (*Guard, error) {
 	if rc.NomadAddr == "" {
 		rc.NomadAddr = selfAddr
 	}
+	proxies, err := ParseProxies(cfg.TrustedProxies)
+	if err != nil {
+		return nil, err
+	}
 	g := &Guard{
-		codec:     codec,
-		notifiers: notify.FromConfig(cfg.notifyConfig()),
-		responder: respond.New(rc),
-		logger:    logger.Named("honeytoken"),
-		seen:      map[string]bool{},
-		trails:    map[string][]event.Access{},
-		reports:   map[string]int{},
-		afterFunc: func(d time.Duration, f func()) { time.AfterFunc(d, f) },
+		trustedProxies: proxies,
+		codec:          codec,
+		notifiers:      notify.FromConfig(cfg.notifyConfig()),
+		responder:      respond.New(rc),
+		logger:         logger.Named("honeytoken"),
+		seen:           map[string]bool{},
+		trails:         map[string][]event.Access{},
+		reports:        map[string]int{},
+		afterFunc:      func(d time.Duration, f func()) { time.AfterFunc(d, f) },
 
 		notifyFallback: cfg.NotifyMode == NotifyModeFallback,
 
@@ -126,6 +155,10 @@ func (g *Guard) Wrap(next http.Handler) http.Handler {
 		src := event.Source{
 			UserAgent:    r.Header.Get("User-Agent"),
 			ForwardedFor: event.ForwardedFor(strings.Join(r.Header.Values("X-Forwarded-For"), ",")),
+		}
+		if client := g.clientBehindProxy(remote, src.ForwardedFor); client != "" {
+			src.Proxy = remote
+			remote = client
 		}
 		payload := readPayload(r)
 		isReport := strings.TrimRight(r.URL.Path, "/") == AIWarningReportPath &&
@@ -246,7 +279,14 @@ func (g *Guard) handle(_ string, prefix string, e event.Event) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
-	w, err := g.responder.ResolveAllocPrefix(ctx, prefix)
+	var w event.Workload
+	var err error
+	if g.resolver != nil {
+		w, err = g.resolver(ctx, prefix)
+	}
+	if g.resolver == nil || err != nil {
+		w, err = g.responder.ResolveAllocPrefix(ctx, prefix)
+	}
 	if err != nil {
 		g.logger.Error("could not resolve allocation for honey token", "alloc_prefix", prefix, "error", err)
 		w = event.Workload{AllocationID: prefix}
@@ -267,6 +307,11 @@ func (g *Guard) handle(_ string, prefix string, e event.Event) {
 	if g.recorder != nil {
 		var err error
 		routed, err = g.recorder(ctx, e)
+		if errors.Is(err, ErrDuplicate) {
+			// Another server already told everyone about this one.
+			g.logger.Debug("honey token event already reported by another server", "alloc_prefix", prefix)
+			return
+		}
 		if err != nil {
 			g.logger.Error("could not record honey token event in the alert history", "error", err)
 		}
@@ -281,6 +326,39 @@ func (g *Guard) handle(_ string, prefix string, e event.Event) {
 	if err := notify.All(ctx, g.notifiers, e); err != nil {
 		g.logger.Error("honey token notification failed", "error", err)
 	}
+}
+
+// clientBehindProxy returns the real client address when the request came from
+// a trusted proxy: the right-most X-Forwarded-For entry that is not itself a
+// trusted proxy. It returns "" when the peer is not trusted or nothing usable
+// is found (the peer address stays the source).
+func (g *Guard) clientBehindProxy(peer string, hops []string) string {
+	if len(g.trustedProxies) == 0 || !g.isTrusted(peer) {
+		return ""
+	}
+	for i := len(hops) - 1; i >= 0; i-- {
+		h := strings.TrimSpace(hops[i])
+		if net.ParseIP(h) == nil {
+			return "" // garbage from a client: do not guess
+		}
+		if !g.isTrusted(h) {
+			return h
+		}
+	}
+	return ""
+}
+
+func (g *Guard) isTrusted(addr string) bool {
+	ip := net.ParseIP(addr)
+	if ip == nil {
+		return false
+	}
+	for _, n := range g.trustedProxies {
+		if n.Contains(ip) {
+			return true
+		}
+	}
+	return false
 }
 
 // RequestToken extracts the ACL token the same places Nomad reads it from.
