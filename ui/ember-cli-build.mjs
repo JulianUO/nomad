@@ -58,6 +58,12 @@ export default function (defaults) {
       ],
     },
 
+    fingerprint: {
+      // The agent serves theme.css from its ui.theme config, so index.html
+      // must link it by its plain name.
+      exclude: ['theme.css'],
+    },
+
     codemirror: {
       modes: ['javascript', 'ruby'],
     },

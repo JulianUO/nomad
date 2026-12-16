@@ -598,7 +598,15 @@ func (s *HTTPServer) registerHandlers(enableDebug bool) {
 	uiConfigEnabled := agentConfig.UI != nil && agentConfig.UI.Enabled
 
 	if uiEnabled && uiConfigEnabled {
-		s.mux.Handle("/ui/", http.StripPrefix("/ui/", s.handleUI(agentConfig.UI.ContentSecurityPolicy, http.FileServer(&UIAssetWrapper{FileSystem: assetFS()}))))
+		theme, err := newUITheme(agentConfig.UI.Theme)
+		if err != nil {
+			// IsValidConfig rejects bad themes, so this only happens if a
+			// file changed since then. Keep the stock look.
+			s.logger.Error("failed to load UI theme, using the default", "error", err)
+			theme = nil
+		}
+		policy := theme.contentSecurityPolicy(agentConfig.UI.ContentSecurityPolicy)
+		s.mux.Handle("/ui/", http.StripPrefix("/ui/", s.handleUI(policy, theme, http.FileServer(&UIAssetWrapper{FileSystem: assetFS()}))))
 		s.logger.Debug("UI is enabled")
 	} else {
 		// Write the stubHTML
@@ -739,8 +747,11 @@ func (e *codedError) Code() int {
 	return e.code
 }
 
-func (s *HTTPServer) handleUI(policy *config.ContentSecurityPolicy, h http.Handler) http.Handler {
+func (s *HTTPServer) handleUI(policy *config.ContentSecurityPolicy, theme *uiTheme, h http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		if theme.serve(w, req) {
+			return
+		}
 		header := w.Header()
 		header.Add("Content-Security-Policy", policy.String())
 		h.ServeHTTP(w, req)
