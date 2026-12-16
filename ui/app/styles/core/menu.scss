@@ -18,11 +18,11 @@
       &:hover,
       &.is-active {
         background: transparent;
-        box-shadow: inset -3px 0 0 $blue;
-        color: $blue;
+        box-shadow: inset -3px 0 0 $theme-accent;
+        color: $theme-accent;
 
         .icon {
-          fill: $blue;
+          fill: $theme-accent;
         }
       }
 

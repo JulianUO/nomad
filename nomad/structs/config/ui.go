@@ -31,6 +31,87 @@ type UIConfig struct {
 
 	// ShowCLIHints controls whether CLI commands that return URLs will output that url as a hint
 	ShowCLIHints *bool `hcl:"show_cli_hints"`
+
+	// Theme customizes the UI brand colors, logo and favicon. It is applied
+	// through a stylesheet the agent generates at startup, so changing it
+	// only needs an agent restart, not a UI rebuild.
+	Theme *ThemeUIConfig `hcl:"theme"`
+}
+
+// ThemeUIConfig customizes the look of the web UI.
+type ThemeUIConfig struct {
+	// PrimaryColor is the brand color used by the top navigation bar and
+	// other branded surfaces, as a hex color (#rgb or #rrggbb). Darker and
+	// paler shades are derived from it.
+	PrimaryColor string `hcl:"primary_color"`
+
+	// AccentColor is used for links, the active sidebar item and the active
+	// tab, as a hex color.
+	AccentColor string `hcl:"accent_color"`
+
+	// HeaderTextColor overrides the text color on the navigation bar. By
+	// default white or a dark color is picked for contrast with PrimaryColor.
+	HeaderTextColor string `hcl:"header_text_color"`
+
+	// LogoFile is a local image (svg, png, jpg, gif or webp) shown instead of
+	// the Nomad logo. The agent reads it at startup and serves it itself.
+	LogoFile string `hcl:"logo_file"`
+
+	// LogoURL is an http(s) URL of an image shown instead of the Nomad logo.
+	// Its origin is added to the UI's img-src policy. LogoFile wins if both
+	// are set.
+	LogoURL string `hcl:"logo_url"`
+
+	// LogoWidth is the CSS width of the logo in the navigation bar, such as
+	// "140px". The logo keeps its aspect ratio inside that box.
+	LogoWidth string `hcl:"logo_width"`
+
+	// FaviconFile is a local icon (ico, png or svg) served as the UI favicon.
+	FaviconFile string `hcl:"favicon_file"`
+
+	// FaviconURL is an http(s) URL of the favicon. FaviconFile wins if both
+	// are set.
+	FaviconURL string `hcl:"favicon_url"`
+}
+
+// IsEmpty returns true when no theme option is set.
+func (t *ThemeUIConfig) IsEmpty() bool {
+	return t == nil || *t == ThemeUIConfig{}
+}
+
+// Copy returns a copy of this theme config.
+func (t *ThemeUIConfig) Copy() *ThemeUIConfig {
+	if t == nil {
+		return nil
+	}
+	nt := *t
+	return &nt
+}
+
+// Merge returns a new theme config with the fields set in other overriding
+// the ones in this config.
+func (t *ThemeUIConfig) Merge(other *ThemeUIConfig) *ThemeUIConfig {
+	result := t.Copy()
+	if result == nil {
+		result = &ThemeUIConfig{}
+	}
+	if other == nil {
+		return result
+	}
+	merge := func(dst *string, src string) {
+		if src != "" {
+			*dst = src
+		}
+	}
+	merge(&result.PrimaryColor, other.PrimaryColor)
+	merge(&result.AccentColor, other.AccentColor)
+	merge(&result.HeaderTextColor, other.HeaderTextColor)
+	merge(&result.LogoFile, other.LogoFile)
+	merge(&result.LogoURL, other.LogoURL)
+	merge(&result.LogoWidth, other.LogoWidth)
+	merge(&result.FaviconFile, other.FaviconFile)
+	merge(&result.FaviconURL, other.FaviconURL)
+	return result
 }
 
 // only covers the elements of
@@ -164,6 +245,9 @@ func (old *UIConfig) Copy() *UIConfig {
 	if old.Vault != nil {
 		nc.Vault = old.Vault.Copy()
 	}
+	nc.Label = old.Label.Copy()
+	nc.Theme = old.Theme.Copy()
+	nc.ContentSecurityPolicy = old.ContentSecurityPolicy.Copy()
 	return nc
 }
 
@@ -179,6 +263,9 @@ func (old *UIConfig) Merge(other *UIConfig) *UIConfig {
 	result.Consul = result.Consul.Merge(other.Consul)
 	result.Vault = result.Vault.Merge(other.Vault)
 	result.Label = result.Label.Merge(other.Label)
+	if other.Theme != nil {
+		result.Theme = result.Theme.Merge(other.Theme)
+	}
 	result.ContentSecurityPolicy = result.ContentSecurityPolicy.Merge(other.ContentSecurityPolicy)
 
 	if other.ShowCLIHints != nil {
