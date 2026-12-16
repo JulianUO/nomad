@@ -62,6 +62,10 @@ type ThemeUIConfig struct {
 	// are set.
 	LogoURL string `hcl:"logo_url"`
 
+	// LogoBackground is a hex color drawn behind the logo, like a badge. Use
+	// it when the logo has dark parts that would vanish on the header.
+	LogoBackground string `hcl:"logo_background"`
+
 	// LogoWidth is the CSS width of the logo in the navigation bar, such as
 	// "140px". The logo keeps its aspect ratio inside that box.
 	LogoWidth string `hcl:"logo_width"`
@@ -108,6 +112,7 @@ func (t *ThemeUIConfig) Merge(other *ThemeUIConfig) *ThemeUIConfig {
 	merge(&result.HeaderTextColor, other.HeaderTextColor)
 	merge(&result.LogoFile, other.LogoFile)
 	merge(&result.LogoURL, other.LogoURL)
+	merge(&result.LogoBackground, other.LogoBackground)
 	merge(&result.LogoWidth, other.LogoWidth)
 	merge(&result.FaviconFile, other.FaviconFile)
 	merge(&result.FaviconURL, other.FaviconURL)

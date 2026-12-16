@@ -164,6 +164,23 @@ func newUITheme(cfg *config.ThemeUIConfig) (*uiTheme, error) {
 			}
 			width = cfg.LogoWidth
 		}
+		plate := ""
+		if cfg.LogoBackground != "" {
+			bg, err := parseHexColor(cfg.LogoBackground)
+			if err != nil {
+				return nil, fmt.Errorf("ui.theme.logo_background: %w", err)
+			}
+			plate = fmt.Sprintf(`
+.navbar .is-logo::after,
+.gutter .logo-container::after {
+  box-sizing: content-box;
+  padding: 0.35rem 0.75rem;
+  background-color: %s;
+  background-origin: content-box;
+  background-clip: border-box;
+  border-radius: 6px;
+}`, bg.hex())
+		}
 		rules = append(rules, fmt.Sprintf(`.navbar .is-logo .nomad-logo,
 .gutter .logo-container .nomad-logo {
   display: none;
@@ -178,9 +195,9 @@ func newUITheme(cfg *config.ThemeUIConfig) (*uiTheme, error) {
 }
 .gutter .logo-container::after {
   height: 1.75rem;
-}`, width, logoSrc))
-	} else if cfg.LogoWidth != "" {
-		return nil, fmt.Errorf("ui.theme.logo_width needs logo_file or logo_url")
+}%s`, width, logoSrc, plate))
+	} else if cfg.LogoWidth != "" || cfg.LogoBackground != "" {
+		return nil, fmt.Errorf("ui.theme.logo_width and logo_background need logo_file or logo_url")
 	}
 
 	switch {
