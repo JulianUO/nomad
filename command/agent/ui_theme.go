@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -239,7 +240,7 @@ func (t *uiTheme) contentSecurityPolicy(policy *config.ContentSecurityPolicy) *c
 	}
 	p := policy.Copy()
 	for _, o := range t.imgSrc {
-		if !containsString(p.ImgSrc, o) && !containsString(p.ImgSrc, "*") {
+		if !slices.Contains(p.ImgSrc, o) && !slices.Contains(p.ImgSrc, "*") {
 			p.ImgSrc = append(p.ImgSrc, o)
 		}
 	}
@@ -320,15 +321,6 @@ func imageURLOrigin(raw string) (string, error) {
 		return "", fmt.Errorf("%q must be an absolute http or https URL", raw)
 	}
 	return u.Scheme + "://" + u.Host, nil
-}
-
-func containsString(list []string, s string) bool {
-	for _, v := range list {
-		if v == s {
-			return true
-		}
-	}
-	return false
 }
 
 type rgb struct{ r, g, b float64 }
