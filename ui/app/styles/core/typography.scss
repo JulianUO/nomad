@@ -4,11 +4,11 @@
  */
 
 a {
-  color: $blue;
+  color: $theme-accent;
   text-decoration: underline;
 
   &:hover {
-    color: $blue;
+    color: $theme-accent;
     text-decoration: underline;
   }
 }

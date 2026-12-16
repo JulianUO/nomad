@@ -1,0 +1,39 @@
+/**
+ * Copyright IBM Corp. 2015, 2026
+ * SPDX-License-Identifier: BUSL-1.1
+ */
+
+// Brand colors that operators can change at runtime with the agent's
+// `ui { theme { ... } }` block. The agent serves /ui/theme.css, which
+// redefines these custom properties; the defaults below keep the stock look.
+:root {
+  --nomad-color-primary: #{$nomad-green};
+  --nomad-color-primary-dark: #{$nomad-green-dark};
+  --nomad-color-primary-darker: #{$nomad-green-darker};
+  --nomad-color-primary-deep: #{darken($nomad-green-darker, 10%)};
+  --nomad-color-primary-shadow: #{darken($nomad-green-darker, 20%)};
+  --nomad-color-primary-pale: #{$nomad-green-pale};
+  --nomad-color-primary-muted: #{desaturate(lighten($nomad-green, 20%), 30%)};
+  --nomad-color-header-text: #{$primary-invert};
+  --nomad-color-accent: #{$blue};
+  --nomad-color-subheader-text: var(--token-color-foreground-strong);
+  --nomad-color-breadcrumb-separator: #{$breadcrumb-item-separator-color};
+}
+
+$theme-primary: var(--nomad-color-primary);
+$theme-primary-dark: var(--nomad-color-primary-dark);
+$theme-primary-darker: var(--nomad-color-primary-darker);
+$theme-primary-deep: var(--nomad-color-primary-deep);
+$theme-primary-shadow: var(--nomad-color-primary-shadow);
+$theme-primary-pale: var(--nomad-color-primary-pale);
+$theme-primary-muted: var(--nomad-color-primary-muted);
+$theme-header-text: var(--nomad-color-header-text);
+$theme-accent: var(--nomad-color-accent);
+$theme-subheader-text: var(--nomad-color-subheader-text);
+$theme-breadcrumb-separator: var(--nomad-color-breadcrumb-separator);
+
+// theme-alpha returns a themed color at the given opacity, like rgba() does
+// for compile-time colors.
+@function theme-alpha($color, $percent) {
+  @return unquote("color-mix(in srgb, #{$color} #{$percent}, transparent)");
+}

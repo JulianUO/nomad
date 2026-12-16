@@ -347,6 +347,13 @@ func (c *Command) IsValidConfig(config, cmdConfig *Config) bool {
 		return false
 	}
 
+	if config.UI != nil && config.UI.Enabled {
+		if _, err := newUITheme(config.UI.Theme); err != nil {
+			c.Ui.Error(err.Error())
+			return false
+		}
+	}
+
 	// Check that the region does not contain invalid characters
 	if strings.ContainsAny(config.Region, "\000") {
 		c.Ui.Error("Region contains invalid characters")

@@ -108,8 +108,8 @@
 // Global keyboard hint style
 
 [data-shortcut] {
-  background: lighten($nomad-green, 25%);
-  border: 1px solid $nomad-green-dark;
+  background: $theme-primary-pale;
+  border: 1px solid $theme-primary-dark;
   content: attr(data-shortcut);
   display: block;
   position: absolute;

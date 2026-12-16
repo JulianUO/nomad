@@ -19,6 +19,7 @@
 // Bring in the rest of Bulma
 @import "bulma";
 @import "./utils/structure-colors";
+@import "./core/theme";
 
 // Override Bulma details where appropriate
 @import "./core/buttons";
