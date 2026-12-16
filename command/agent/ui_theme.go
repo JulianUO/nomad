@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -164,6 +165,23 @@ func newUITheme(cfg *config.ThemeUIConfig) (*uiTheme, error) {
 			}
 			width = cfg.LogoWidth
 		}
+		plate := ""
+		if cfg.LogoBackground != "" {
+			bg, err := parseHexColor(cfg.LogoBackground)
+			if err != nil {
+				return nil, fmt.Errorf("ui.theme.logo_background: %w", err)
+			}
+			plate = fmt.Sprintf(`
+.navbar .is-logo::after,
+.gutter .logo-container::after {
+  box-sizing: content-box;
+  padding: 0.35rem 0.75rem;
+  background-color: %s;
+  background-origin: content-box;
+  background-clip: border-box;
+  border-radius: 6px;
+}`, bg.hex())
+		}
 		rules = append(rules, fmt.Sprintf(`.navbar .is-logo .nomad-logo,
 .gutter .logo-container .nomad-logo {
   display: none;
@@ -178,9 +196,9 @@ func newUITheme(cfg *config.ThemeUIConfig) (*uiTheme, error) {
 }
 .gutter .logo-container::after {
   height: 1.75rem;
-}`, width, logoSrc))
-	} else if cfg.LogoWidth != "" {
-		return nil, fmt.Errorf("ui.theme.logo_width needs logo_file or logo_url")
+}%s`, width, logoSrc, plate))
+	} else if cfg.LogoWidth != "" || cfg.LogoBackground != "" {
+		return nil, fmt.Errorf("ui.theme.logo_width and logo_background need logo_file or logo_url")
 	}
 
 	switch {
@@ -222,7 +240,7 @@ func (t *uiTheme) contentSecurityPolicy(policy *config.ContentSecurityPolicy) *c
 	}
 	p := policy.Copy()
 	for _, o := range t.imgSrc {
-		if !containsString(p.ImgSrc, o) && !containsString(p.ImgSrc, "*") {
+		if !slices.Contains(p.ImgSrc, o) && !slices.Contains(p.ImgSrc, "*") {
 			p.ImgSrc = append(p.ImgSrc, o)
 		}
 	}
@@ -303,15 +321,6 @@ func imageURLOrigin(raw string) (string, error) {
 		return "", fmt.Errorf("%q must be an absolute http or https URL", raw)
 	}
 	return u.Scheme + "://" + u.Host, nil
-}
-
-func containsString(list []string, s string) bool {
-	for _, v := range list {
-		if v == s {
-			return true
-		}
-	}
-	return false
 }
 
 type rgb struct{ r, g, b float64 }

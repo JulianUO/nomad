@@ -18,6 +18,7 @@ ui {
 
     logo_file  = "/etc/nomad.d/logo.svg" # or logo_url = "https://..."
     logo_width = "170px"                 # default 140px; height is fixed at 2rem
+    # logo_background = "#ffffff"        # badge behind the logo, for logos with dark parts
 
     favicon_file = "/etc/nomad.d/favicon.png" # or favicon_url = "https://..."
   }

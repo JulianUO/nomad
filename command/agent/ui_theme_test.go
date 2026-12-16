@@ -131,6 +131,21 @@ func TestUITheme_URLs(t *testing.T) {
 	must.False(t, theme.serve(rec, httptest.NewRequest("GET", "/theme/logo", nil)))
 }
 
+func TestUITheme_LogoBackground(t *testing.T) {
+	ci.Parallel(t)
+
+	theme, err := newUITheme(&config.ThemeUIConfig{
+		LogoURL:        "https://cdn.example.com/logo.svg",
+		LogoBackground: "#fff",
+	})
+	must.NoError(t, err)
+	must.StrContains(t, string(theme.css), "background-color: #ffffff;")
+
+	theme, err = newUITheme(&config.ThemeUIConfig{LogoURL: "https://cdn.example.com/logo.svg"})
+	must.NoError(t, err)
+	must.StrNotContains(t, string(theme.css), "background-color: #")
+}
+
 func TestUITheme_Invalid(t *testing.T) {
 	ci.Parallel(t)
 
@@ -149,6 +164,8 @@ func TestUITheme_Invalid(t *testing.T) {
 		"quote in url":       {LogoURL: `https://x.example.com/a").b{`},
 		"bad width":          {LogoURL: "https://x.example.com/l.svg", LogoWidth: "100px;color:red"},
 		"width without logo": {LogoWidth: "100px"},
+		"plate without logo": {LogoBackground: "#fff"},
+		"bad plate color":    {LogoURL: "https://x.example.com/l.svg", LogoBackground: "white"},
 		"bad favicon url":    {FaviconURL: "ftp://x.example.com/f.ico"},
 	}
 	for name, cfg := range cases {
