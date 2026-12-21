@@ -463,14 +463,12 @@ func (a *Alerts) Record(args *structs.AlertRecordRequest, reply *structs.AlertRe
 	}
 	defer metrics.MeasureSince([]string{"nomad", "alerts", "record"}, time.Now())
 
-	if identity := args.GetIdentity(); identity == nil || identity.ClientID == "" {
-		aclObj, err := a.srv.ResolveACL(args)
-		if err != nil {
-			return err
-		}
-		if !aclObj.IsManagement() {
-			return structs.ErrPermissionDenied
-		}
+	aclObj, err := a.srv.ResolveACL(args)
+	if err != nil {
+		return err
+	}
+	if identity := args.GetIdentity(); (identity == nil || identity.ClientID == "") && !aclObj.IsManagement() {
+		return structs.ErrPermissionDenied
 	}
 	return a.record(args, reply)
 }
@@ -480,14 +478,14 @@ func (a *Alerts) Record(args *structs.AlertRecordRequest, reply *structs.AlertRe
 // through mTLS when it is forwarded to the leader), so no management token has
 // to be stored on the servers.
 func (a *Alerts) RecordFromServer(args *structs.AlertRecordRequest, reply *structs.AlertRecordResponse) error {
-	_, authErr := a.srv.AuthenticateServerOnly(a.ctx, args)
+	aclObj, err := a.srv.AuthenticateServerOnly(a.ctx, args)
+	if err != nil || !aclObj.AllowServerOp() {
+		return structs.ErrPermissionDenied
+	}
 	if done, err := a.srv.forward("Alerts.RecordFromServer", args, args, reply); done {
 		return err
 	}
 	a.srv.MeasureRPCRate("alerts", structs.RateMetricWrite, args)
-	if authErr != nil {
-		return structs.ErrPermissionDenied
-	}
 	defer metrics.MeasureSince([]string{"nomad", "alerts", "record_from_server"}, time.Now())
 	return a.record(args, reply)
 }
