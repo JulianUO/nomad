@@ -10,6 +10,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -336,8 +337,8 @@ func (g *Guard) clientBehindProxy(peer string, hops []string) string {
 	if len(g.trustedProxies) == 0 || !g.isTrusted(peer) {
 		return ""
 	}
-	for i := len(hops) - 1; i >= 0; i-- {
-		h := strings.TrimSpace(hops[i])
+	for _, hop := range slices.Backward(hops) {
+		h := strings.TrimSpace(hop)
 		if net.ParseIP(h) == nil {
 			return "" // garbage from a client: do not guess
 		}
