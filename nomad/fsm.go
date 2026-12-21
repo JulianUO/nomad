@@ -65,6 +65,7 @@ const (
 	// from the upstream range to avoid collisions on future merges.
 	AlertSnapshot        SnapshotType = 100
 	AlertWebhookSnapshot SnapshotType = 101
+	OriginPolicySnapshot SnapshotType = 102
 
 	// TimeTableSnapshot
 	// Deprecated: Nomad no longer supports TimeTable snapshots since 1.9.2
@@ -118,6 +119,7 @@ var snapshotTypeStrings = map[SnapshotType]string{
 	HostVolumeSnapshot:                   "HostVolumeSnapshot",
 	AlertSnapshot:                        "Alert",
 	AlertWebhookSnapshot:                 "AlertWebhook",
+	OriginPolicySnapshot:                 "OriginPolicy",
 	NamespaceSnapshot:                    "Namespace",
 }
 
@@ -296,6 +298,8 @@ func (n *nomadFSM) Apply(log *raft.Log) any {
 		return n.applyAlertWebhookUpsert(msgType, buf[1:], log.Index)
 	case structs.AlertWebhookDeleteRequestType:
 		return n.applyAlertWebhookDelete(msgType, buf[1:], log.Index)
+	case structs.OriginPolicyUpsertRequestType:
+		return n.applyOriginPolicyUpsert(msgType, buf[1:], log.Index)
 	case structs.JobRegisterRequestType:
 		return n.applyUpsertJob(msgType, buf[1:], log.Index)
 	case structs.JobDeregisterRequestType:
@@ -707,6 +711,19 @@ func (n *nomadFSM) applyAlertWebhookUpsert(msgType structs.MessageType, buf []by
 	}
 	if err := n.state.UpsertAlertWebhooks(msgType, index, req.Webhooks); err != nil {
 		n.logger.Error("UpsertAlertWebhooks failed", "error", err)
+		return err
+	}
+	return nil
+}
+
+func (n *nomadFSM) applyOriginPolicyUpsert(msgType structs.MessageType, buf []byte, index uint64) any {
+	defer metrics.MeasureSince([]string{"nomad", "fsm", "apply_origin_policy_upsert"}, time.Now())
+	var req structs.OriginPolicyUpsertRequest
+	if err := structs.Decode(buf, &req); err != nil {
+		panic(fmt.Errorf("failed to decode request: %v", err))
+	}
+	if err := n.state.UpsertOriginPolicy(msgType, index, req.Policy); err != nil {
+		n.logger.Error("UpsertOriginPolicy failed", "error", err)
 		return err
 	}
 	return nil
@@ -2065,6 +2082,15 @@ func (n *nomadFSM) restoreImpl(old io.ReadCloser, filter *FSMFilter) error {
 				return err
 			}
 
+		case OriginPolicySnapshot:
+			policy := new(structs.OriginPolicy)
+			if err := dec.Decode(policy); err != nil {
+				return err
+			}
+			if err := restore.OriginPolicyRestore(policy); err != nil {
+				return err
+			}
+
 		case JobSubmissionSnapshot:
 			jobSubmissions := new(structs.JobSubmission)
 
@@ -2835,6 +2861,17 @@ func (s *nomadSnapshot) persistAlerts(sink raft.SnapshotSink,
 	for raw := hooks.Next(); raw != nil; raw = hooks.Next() {
 		sink.Write([]byte{byte(AlertWebhookSnapshot)})
 		if err := encoder.Encode(raw.(*structs.AlertWebhook)); err != nil {
+			return err
+		}
+	}
+
+	policy, err := s.snap.OriginPolicy(ws)
+	if err != nil {
+		return err
+	}
+	if policy != nil {
+		sink.Write([]byte{byte(OriginPolicySnapshot)})
+		if err := encoder.Encode(policy); err != nil {
 			return err
 		}
 	}

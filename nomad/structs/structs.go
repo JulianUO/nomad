@@ -144,6 +144,9 @@ const (
 	AlertWebhookUpsertRequestType MessageType = 101
 	AlertWebhookDeleteRequestType MessageType = 102
 
+	// OriginPolicyUpsertRequestType stores the origin policy (103).
+	OriginPolicyUpsertRequestType MessageType = 103
+
 	// NOTE: MessageTypes are shared between CE and ENT. If you need to add a
 	// new type, check that ENT is not already using that value.
 	//
