@@ -40,14 +40,12 @@ func (o *OriginPolicy) Get(args *structs.OriginPolicyGetRequest, reply *structs.
 	}
 	defer metrics.MeasureSince([]string{"nomad", "origin_policy", "get"}, time.Now())
 
-	if identity := args.GetIdentity(); identity == nil || identity.ClientID == "" {
-		aclObj, err := o.srv.ResolveACL(args)
-		if err != nil {
-			return err
-		}
-		if !aclObj.IsManagement() {
-			return structs.ErrPermissionDenied
-		}
+	aclObj, err := o.srv.ResolveACL(args)
+	if err != nil {
+		return err
+	}
+	if identity := args.GetIdentity(); (identity == nil || identity.ClientID == "") && !aclObj.IsManagement() {
+		return structs.ErrPermissionDenied
 	}
 
 	opts := blockingOptions{
