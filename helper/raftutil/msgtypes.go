@@ -74,4 +74,5 @@ var msgTypeNames = map[structs.MessageType]string{
 	structs.AlertUpsertRequestType:                       "AlertUpsertRequestType",
 	structs.AlertWebhookUpsertRequestType:                "AlertWebhookUpsertRequestType",
 	structs.AlertWebhookDeleteRequestType:                "AlertWebhookDeleteRequestType",
+	structs.OriginPolicyUpsertRequestType:                "OriginPolicyUpsertRequestType",
 }

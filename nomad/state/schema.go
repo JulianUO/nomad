@@ -30,6 +30,7 @@ const (
 	TableHostVolumes              = "host_volumes"
 	TableAlerts                   = "alerts"
 	TableAlertWebhooks            = "alert_webhooks"
+	TableOriginPolicy             = "origin_policy"
 	TableCSIVolumes               = "csi_volumes"
 	TableCSIPlugins               = "csi_plugins"
 	TableTaskGroupHostVolumeClaim = "task_volume"
@@ -108,6 +109,7 @@ func init() {
 		taskGroupHostVolumeClaimSchema,
 		alertsTableSchema,
 		alertWebhooksTableSchema,
+		originPolicyTableSchema,
 	}...)
 }
 
@@ -1751,6 +1753,22 @@ func alertWebhooksTableSchema() *memdb.TableSchema {
 				Indexer: &memdb.StringFieldIndex{
 					Field: "Name",
 				},
+			},
+		},
+	}
+}
+
+// originPolicyTableSchema returns the MemDB schema for the origin policy,
+// which has a single row.
+func originPolicyTableSchema() *memdb.TableSchema {
+	return &memdb.TableSchema{
+		Name: TableOriginPolicy,
+		Indexes: map[string]*memdb.IndexSchema{
+			indexID: {
+				Name:         indexID,
+				AllowMissing: false,
+				Unique:       true,
+				Indexer:      &memdb.StringFieldIndex{Field: "ID"},
 			},
 		},
 	}

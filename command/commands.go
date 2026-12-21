@@ -388,6 +388,21 @@ func Commands(metaPtr *Meta, agentUi cli.Ui) map[string]cli.CommandFactory {
 				Meta: meta,
 			}, nil
 		},
+		"operator origin-policy": func() (cli.Command, error) {
+			return &OperatorOriginPolicyCommand{
+				Meta: meta,
+			}, nil
+		},
+		"operator origin-policy get": func() (cli.Command, error) {
+			return &OperatorOriginPolicyGetCommand{
+				Meta: meta,
+			}, nil
+		},
+		"operator origin-policy set": func() (cli.Command, error) {
+			return &OperatorOriginPolicySetCommand{
+				Meta: meta,
+			}, nil
+		},
 		"alerts": func() (cli.Command, error) {
 			return &AlertsCommand{
 				Meta: meta,

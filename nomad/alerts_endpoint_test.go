@@ -257,3 +257,62 @@ func TestAlertsEndpoint_Record(t *testing.T) {
 	must.True(t, len(got.Details["payload"]) <= maxReportedDetail+len("…"))
 	must.Eq(t, 1, recorder.count())
 }
+
+func TestAlertsEndpoint_RecordFromServer(t *testing.T) {
+	ci.Parallel(t)
+
+	s, cleanup := TestServer(t, nil)
+	defer cleanup()
+	testutil.WaitForLeader(t, s.RPC)
+
+	record := func(a *structs.Alert) structs.AlertRecordResponse {
+		args := &structs.AlertRecordRequest{Alert: a, WriteRequest: structs.WriteRequest{Region: "global"}}
+		var reply structs.AlertRecordResponse
+		must.NoError(t, s.RPC("Alerts.RecordFromServer", args, &reply))
+		return reply
+	}
+	detection := func(ref string) *structs.Alert {
+		return &structs.Alert{Type: structs.AlertTypeHoneytoken, Message: "honey used",
+			Details: map[string]string{"event": "detection", "token_ref": ref, "first_use": "true"}}
+	}
+	count := func() int {
+		iter, err := s.State().Alerts(nil, state.SortDefault)
+		must.NoError(t, err)
+		n := 0
+		for iter.Next() != nil {
+			n++
+		}
+		return n
+	}
+
+	// A server reports with its own identity, no token.
+	first := record(detection("alloc-prefix:aaaa"))
+	must.False(t, first.Duplicate)
+	must.NotEq(t, "", first.AlertID)
+	must.Eq(t, 1, count())
+
+	// The same detection reported by another server is not stored again.
+	again := record(detection("alloc-prefix:aaaa"))
+	must.True(t, again.Duplicate)
+	must.Eq(t, first.AlertID, again.AlertID)
+	must.Eq(t, 1, count())
+
+	// Another token is another incident.
+	must.False(t, record(detection("alloc-prefix:bbbb")).Duplicate)
+	must.Eq(t, 2, count())
+
+	// Self-reports are never deduplicated.
+	report := func() *structs.Alert {
+		return &structs.Alert{Type: structs.AlertTypeHoneytoken,
+			Details: map[string]string{"event": "self_report", "token_ref": "alloc-prefix:aaaa"}}
+	}
+	must.False(t, record(report()).Duplicate)
+	must.False(t, record(report()).Duplicate)
+	must.Eq(t, 4, count())
+
+	// Only honey token alerts, as with Record.
+	args := &structs.AlertRecordRequest{Alert: &structs.Alert{Type: structs.AlertTypeNodeDown},
+		WriteRequest: structs.WriteRequest{Region: "global"}}
+	var reply structs.AlertRecordResponse
+	must.ErrorContains(t, s.RPC("Alerts.RecordFromServer", args, &reply), "only")
+}

@@ -109,6 +109,9 @@ type RPCer interface {
 type HTTPServer struct {
 	agent RPCer
 
+	// originGuard enforces the origin policy on the HTTP API.
+	originGuard *originGuard
+
 	// eventAuditor is the enterprise audit log feature which is needed by the
 	// HTTP server.
 	eventAuditor event.Auditor
@@ -227,12 +230,13 @@ func NewHTTPServers(agent *Agent, config *Config) ([]*HTTPServer, error) {
 			Addr:         ln.Addr().String(),
 			wsUpgrader:   wsUpgrader,
 		}
+		srv.originGuard = newOriginGuard(srv)
 		srv.registerHandlers(config.EnableDebug)
 
 		// Create HTTP server with timeouts
 		httpServer := http.Server{
 			Addr:      srv.Addr,
-			Handler:   handlers.CompressHandler(honeyGuard.Wrap(srv.mux)),
+			Handler:   handlers.CompressHandler(srv.originGuard.Wrap(honeyGuard.Wrap(srv.mux))),
 			ConnState: makeConnState(config.TLSConfig.EnableHTTP, handshakeTimeout, maxConns, &connCount, srv.logger),
 			ErrorLog:  newHTTPServerLogger(srv.logger),
 			Protocols: protocols,
@@ -461,6 +465,7 @@ func (s *HTTPServer) registerHandlers(enableDebug bool) {
 	s.mux.HandleFunc("/v1/node/pools", s.wrap(s.NodePoolsRequest))
 	s.mux.HandleFunc("/v1/node/pool/", s.wrap(s.NodePoolSpecificRequest))
 
+	s.mux.HandleFunc("/v1/operator/origin-policy", s.wrap(s.OriginPolicyRequest))
 	s.mux.HandleFunc("/v1/alerts", s.wrap(s.AlertsListRequest))
 	s.mux.HandleFunc("/v1/alert/", s.wrap(s.AlertSpecificRequest))
 	s.mux.HandleFunc("/v1/alerts/webhooks", s.wrap(s.AlertWebhooksRequest))

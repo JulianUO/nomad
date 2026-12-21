@@ -7,6 +7,7 @@ package honeytoken
 
 import (
 	"fmt"
+	"net"
 	"os"
 	"strings"
 	"time"
@@ -72,6 +73,11 @@ type Config struct {
 	ActivitySummary    *time.Duration `hcl:"-"`
 	ActivitySummaryHCL string         `hcl:"activity_summary" json:"-"`
 
+	// TrustedProxies are the addresses or CIDRs of load balancers and
+	// ingress proxies in front of this agent. A request that comes from one
+	// of them is attributed to the client address in its X-Forwarded-For.
+	TrustedProxies []string `hcl:"trusted_proxies"`
+
 	ExtraKeysHCL []string `hcl:",unusedKeys" json:"-"`
 }
 
@@ -94,6 +100,7 @@ func (c *Config) Copy() *Config {
 		d := *c.ActivitySummary
 		n.ActivitySummary = &d
 	}
+	n.TrustedProxies = append([]string(nil), c.TrustedProxies...)
 	n.ExtraKeysHCL = nil
 	return &n
 }
@@ -139,6 +146,9 @@ func (c *Config) Merge(b *Config) *Config {
 		d := *b.ActivitySummary
 		r.ActivitySummary = &d
 	}
+	if len(b.TrustedProxies) > 0 {
+		r.TrustedProxies = append([]string(nil), b.TrustedProxies...)
+	}
 	return r
 }
 
@@ -162,6 +172,9 @@ func (c *Config) Finalize() error {
 	}
 	if c.EventSecret != "" && len(c.EventSecret) < 16 {
 		return fmt.Errorf("honeytoken: event_secret must be at least 16 bytes")
+	}
+	if _, err := ParseProxies(c.TrustedProxies); err != nil {
+		return err
 	}
 	switch c.NotifyMode {
 	case "":
@@ -219,4 +232,33 @@ func (c *Config) respondConfig() respond.Config {
 		NomadToken:    c.ActionNomadToken,
 		DefaultAction: c.DefaultAction,
 	}
+}
+
+// ParseProxies turns trusted_proxies entries (an IP or a CIDR) into networks.
+func ParseProxies(entries []string) ([]*net.IPNet, error) {
+	var nets []*net.IPNet
+	for _, e := range entries {
+		e = strings.TrimSpace(e)
+		if e == "" {
+			continue
+		}
+		if !strings.Contains(e, "/") {
+			ip := net.ParseIP(e)
+			if ip == nil {
+				return nil, fmt.Errorf("honeytoken: trusted_proxies entry %q is not an IP address or CIDR", e)
+			}
+			bits := 128
+			if ip.To4() != nil {
+				bits = 32
+			}
+			nets = append(nets, &net.IPNet{IP: ip, Mask: net.CIDRMask(bits, bits)})
+			continue
+		}
+		_, n, err := net.ParseCIDR(e)
+		if err != nil {
+			return nil, fmt.Errorf("honeytoken: trusted_proxies entry %q: %w", e, err)
+		}
+		nets = append(nets, n)
+	}
+	return nets, nil
 }

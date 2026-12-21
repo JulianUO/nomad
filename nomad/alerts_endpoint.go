@@ -7,6 +7,7 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"sync"
 	"time"
 
 	"github.com/hashicorp/go-memdb"
@@ -462,16 +463,69 @@ func (a *Alerts) Record(args *structs.AlertRecordRequest, reply *structs.AlertRe
 	}
 	defer metrics.MeasureSince([]string{"nomad", "alerts", "record"}, time.Now())
 
-	if identity := args.GetIdentity(); identity == nil || identity.ClientID == "" {
-		aclObj, err := a.srv.ResolveACL(args)
-		if err != nil {
-			return err
+	aclObj, err := a.srv.ResolveACL(args)
+	if err != nil {
+		return err
+	}
+	if identity := args.GetIdentity(); (identity == nil || identity.ClientID == "") && !aclObj.IsManagement() {
+		return structs.ErrPermissionDenied
+	}
+	return a.record(args, reply)
+}
+
+// RecordFromServer is Record for the servers themselves: a server agent that
+// catches a honey token reports it here with its own identity (in process, or
+// through mTLS when it is forwarded to the leader), so no management token has
+// to be stored on the servers.
+func (a *Alerts) RecordFromServer(args *structs.AlertRecordRequest, reply *structs.AlertRecordResponse) error {
+	aclObj, err := a.srv.AuthenticateServerOnly(a.ctx, args)
+	if err != nil || !aclObj.AllowServerOp() {
+		return structs.ErrPermissionDenied
+	}
+	if done, err := a.srv.forward("Alerts.RecordFromServer", args, args, reply); done {
+		return err
+	}
+	a.srv.MeasureRPCRate("alerts", structs.RateMetricWrite, args)
+	defer metrics.MeasureSince([]string{"nomad", "alerts", "record_from_server"}, time.Now())
+	return a.record(args, reply)
+}
+
+// honeyDedupeWindow is how long a repeated honey token detection is treated
+// as the same incident. Every server of a cluster behind a load balancer sees
+// its own first use of a token; only one alert should result.
+const honeyDedupeWindow = 15 * time.Minute
+
+// honeyRecordMu makes the duplicate check and the raft write one step.
+var honeyRecordMu sync.Mutex
+
+// findHoneyDuplicate returns a recent stored alert that reports the same
+// detection or activity summary of the same honey token, or nil.
+func (a *Alerts) findHoneyDuplicate(alert *structs.Alert) *structs.Alert {
+	ev := alert.Details["event"]
+	ref := alert.Details["token_ref"]
+	if ref == "" || (ev != "detection" && ev != "activity") {
+		return nil
+	}
+	iter, err := a.srv.State().Alerts(nil, state.SortReverse)
+	if err != nil {
+		return nil
+	}
+	cutoff := time.Now().Add(-honeyDedupeWindow).UnixNano()
+	for raw := iter.Next(); raw != nil; raw = iter.Next() {
+		old := raw.(*structs.Alert)
+		if old.CreateTime < cutoff {
+			return nil
 		}
-		if !aclObj.IsManagement() {
-			return structs.ErrPermissionDenied
+		if old.Type == structs.AlertTypeHoneytoken &&
+			old.Details["event"] == ev && old.Details["token_ref"] == ref &&
+			old.Details["first_use"] == alert.Details["first_use"] {
+			return old
 		}
 	}
+	return nil
+}
 
+func (a *Alerts) record(args *structs.AlertRecordRequest, reply *structs.AlertRecordResponse) error {
 	alert := args.Alert
 	if alert == nil {
 		return structs.NewErrRPCCodedf(http.StatusBadRequest, "missing alert")
@@ -496,6 +550,17 @@ func (a *Alerts) Record(args *structs.AlertRecordRequest, reply *structs.AlertRe
 		alert.Details[k] = clipDetail(v)
 	}
 
+	honeyRecordMu.Lock()
+	defer honeyRecordMu.Unlock()
+
+	if dup := a.findHoneyDuplicate(alert); dup != nil {
+		a.srv.logger.Named("alerts").Debug("honey token event already recorded", "alert_id", dup.ID)
+		reply.AlertID = dup.ID
+		reply.Duplicate = true
+		reply.Webhooks = a.matchingWebhooks(dup)
+		return nil
+	}
+
 	req := &structs.AlertUpsertRequest{
 		Alerts:       []*structs.Alert{alert},
 		WriteRequest: structs.WriteRequest{Region: a.srv.Region()},
@@ -508,13 +573,7 @@ func (a *Alerts) Record(args *structs.AlertRecordRequest, reply *structs.AlertRe
 
 	// Tell the agent whether anyone will be told, so it can fall back to
 	// its own notifiers.
-	if iter, err := a.srv.State().AlertWebhooks(nil); err == nil {
-		for raw := iter.Next(); raw != nil; raw = iter.Next() {
-			if raw.(*structs.AlertWebhook).Matches(alert) {
-				reply.Webhooks++
-			}
-		}
-	}
+	reply.Webhooks = a.matchingWebhooks(alert)
 
 	// Deliver in the background: the reporting agent should not wait on
 	// slow webhooks.
@@ -523,6 +582,19 @@ func (a *Alerts) Record(args *structs.AlertRecordRequest, reply *structs.AlertRe
 	reply.AlertID = alert.ID
 	reply.Index = index
 	return nil
+}
+
+// matchingWebhooks counts the enabled webhooks that will send the alert.
+func (a *Alerts) matchingWebhooks(alert *structs.Alert) int {
+	n := 0
+	if iter, err := a.srv.State().AlertWebhooks(nil); err == nil {
+		for raw := iter.Next(); raw != nil; raw = iter.Next() {
+			if raw.(*structs.AlertWebhook).Matches(alert) {
+				n++
+			}
+		}
+	}
+	return n
 }
 
 func clipDetail(s string) string {
