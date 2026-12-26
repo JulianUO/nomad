@@ -80,6 +80,34 @@
     color: $green;
   }
 
+  // Job, child job and allocation go on their own lines, indented by depth,
+  // so long periodic names wrap instead of pushing the message aside.
+  .alert-resource {
+    min-width: 16rem;
+    max-width: 26rem;
+    overflow-wrap: anywhere;
+  }
+
+  .alert-resource-level {
+    line-height: 1.4;
+
+    @for $depth from 1 through 3 {
+      &.is-depth-#{$depth} {
+        padding-left: $depth * 1rem;
+        text-indent: -1rem;
+
+        &::before {
+          content: "\21B3\00a0";
+          color: $grey;
+        }
+      }
+    }
+  }
+
+  .alert-message {
+    min-width: 14rem;
+  }
+
   // The detail panel repeats the message, so the column makes room for it.
   .has-detail .alert-message {
     display: none;

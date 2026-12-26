@@ -70,25 +70,20 @@
                   class="alert-type-badge is-{{row.model.Type}}"
                 >{{row.model.typeLabel}}</span>
               </td>
-              <td data-test-alert-resource class="is-one-line">
-                {{#if row.model.jobRef}}
-                  <LinkTo @route="jobs.job" @model={{row.model.jobRef}}>
-                    {{row.model.JobID}}
-                  </LinkTo>
-                  {{#if row.model.AllocID}}
-                    /
-                    <LinkTo
-                      @route="allocations.allocation"
-                      @model={{row.model.AllocID}}
-                    >
-                      {{row.model.AllocName}}
+              <td data-test-alert-resource class="alert-resource">
+                {{#each row.model.resource as |level|}}
+                  <div
+                    class="alert-resource-level is-depth-{{level.depth}}"
+                    data-test-alert-resource-level={{level.depth}}
+                  >
+                    <LinkTo @route={{level.route}} @model={{level.model}}>
+                      {{level.label}}
                     </LinkTo>
-                  {{/if}}
-                {{else if row.model.NodeID}}
-                  <LinkTo @route="clients.client" @model={{row.model.NodeID}}>
-                    {{row.model.NodeName}}
-                  </LinkTo>
-                {{/if}}
+                    {{#if level.hint}}
+                      <span class="is-faded">{{level.hint}}</span>
+                    {{/if}}
+                  </div>
+                {{/each}}
               </td>
               <td
                 data-test-alert-message
